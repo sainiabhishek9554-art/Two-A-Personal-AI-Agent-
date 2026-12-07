@@ -16,3 +16,9 @@
 local.properties
 .env
 debug.keystore
+my-upload-key.jks
+*.jks
+firebase-applet-config.json
+public/assets/aistudio/
+.build-outputs/
+two-ai.apk
