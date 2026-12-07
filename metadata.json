@@ -1,0 +1,6 @@
+{
+  "name": "Two AI",
+  "description": "Voice-first, internet-connected personal assistant living on your phone with real-time speech, phone actions, secure local memory, and Website Forge.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

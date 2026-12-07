@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Two AI</string>
+    <string name="accessibility_service_description">Two AI uses accessibility services strictly when directed by you to navigate apps, paste text, and execute confirmed tasks hands-free. Two AI never automates banking, payments, or PIN screens.</string>
+    <string name="notification_listener_description">Two AI summarizes important notifications and allows voice replies.</string>
+</resources>

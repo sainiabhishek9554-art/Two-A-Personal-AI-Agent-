@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Two AI — Download for Android</title>
+  <meta name="description" content="Download Two AI for Android. Voice-first personal AI assistant with real-time Gemini voice, Groq reasoning, Live Camera Vision, Call Assistant, and Website Forge." />
+  <meta name="theme-color" content="#06050E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-night: #06050E;
+      --bg-surface: #0E0C1D;
+      --bg-card: rgba(20, 17, 38, 0.72);
+      --border-subtle: rgba(255, 255, 255, 0.09);
+      --border-glow: rgba(255, 181, 71, 0.35);
+      --text-primary: #F7F5FF;
+      --text-secondary: #A9A4C4;
+      --marigold: #FFB547;
+      --lotus: #FF6FAE;
+      --lagoon: #3FE0D0;
+      --radius-xl: 24px;
+      --radius-lg: 18px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-night);
+      color: var(--text-primary);
+      line-height: 1.6;
+      overflow-x: hidden;
+      min-height: 100vh;
+    }
+
+    /* Ambient Background Glows */
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 18% 12%, rgba(255, 181, 71, 0.13), transparent 42%),
+        radial-gradient(circle at 82% 20%, rgba(255, 111, 174, 0.11), transparent 40%),
+        radial-gradient(circle at 50% 85%, rgba(63, 224, 208, 0.10), transparent 48%),
+        var(--bg-night);
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    /* Header */
+    header {
+      padding: 20px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(14px);
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(6, 5, 14, 0.72);
+    }
+
+    .nav-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: var(--text-primary);
+    }
+
+    .brand-dot {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 32% 28%, #FFF7E0, var(--marigold) 42%, var(--lotus) 78%, #5B2EFF 100%);
+      box-shadow: 0 0 22px rgba(255, 181, 71, 0.45);
+      flex-shrink: 0;
+    }
+
+    .brand-name {
+      font-family: 'Instrument Serif', serif;
+      font-size: 1.55rem;
+      letter-spacing: 0.01em;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .nav-links a {
+      color: var(--text-secondary);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 600;
+      transition: color 0.2s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--text-primary);
+    }
+
+    .nav-cta {
+      padding: 9px 16px;
+      border-radius: 999px;
+      background: rgba(255, 181, 71, 0.14);
+      border: 1px solid rgba(255, 181, 71, 0.35);
+      color: var(--marigold) !important;
+      font-weight: 700 !important;
+    }
+
+    /* Hero Section */
+    .hero {
+      padding: 64px 0 48px;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 44px;
+      align-items: center;
+    }
+
+    .pill-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(63, 224, 208, 0.1);
+      border: 1px solid rgba(63, 224, 208, 0.28);
+      color: var(--lagoon);
+      font-size: 0.82rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      margin-bottom: 20px;
+    }
+
+    .pill-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--lagoon);
+      box-shadow: 0 0 10px var(--lagoon);
+    }
+
+    h1 {
+      font-family: 'Instrument Serif', serif;
+      font-size: clamp(2.6rem, 5.5vw, 4.3rem);
+      line-height: 1.05;
+      font-weight: 400;
+      letter-spacing: -0.015em;
+      margin-bottom: 18px;
+    }
+
+    h1 span.accent {
+      background: linear-gradient(115deg, var(--marigold), var(--lotus), var(--lagoon));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      font-style: italic;
+    }
+
+    .hero-sub {
+      color: var(--text-secondary);
+      font-size: 1.06rem;
+      max-width: 560px;
+      margin-bottom: 28px;
+    }
+
+    /* Download Box */
+    .download-panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-xl);
+      padding: 20px;
+      backdrop-filter: blur(18px);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+      max-width: 540px;
+    }
+
+    .download-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 15px 26px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, var(--marigold), #FF8E53);
+      color: #140D04;
+      font-weight: 800;
+      font-size: 1rem;
+      text-decoration: none;
+      border: none;
+      cursor: pointer;
+      box-shadow: 0 10px 30px rgba(255, 181, 71, 0.3);
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+      flex: 1 1 220px;
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 36px rgba(255, 181, 71, 0.44);
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 15px 18px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      font-weight: 700;
+      font-size: 0.92rem;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease;
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+
+    .release-meta {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.07);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+    }
+
+    .release-meta span strong {
+      color: var(--text-primary);
+    }
+
+    .status-note {
+      margin-top: 10px;
+      font-size: 0.82rem;
+      color: var(--marigold);
+      display: none;
+    }
+
+    /* Living Pearl Phone Mockup */
+    .hero-visual {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      position: relative;
+    }
+
+    .phone-frame {
+      width: 296px;
+      height: 580px;
+      border-radius: 42px;
+      background: linear-gradient(160deg, #16132A, #090814 70%);
+      border: 2px solid rgba(255, 255, 255, 0.14);
+      padding: 16px;
+      box-shadow:
+        0 32px 80px rgba(0, 0, 0, 0.72),
+        0 0 80px rgba(255, 181, 71, 0.12);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .phone-notch {
+      width: 92px;
+      height: 22px;
+      background: #05040B;
+      border-radius: 999px;
+      margin: 0 auto;
+    }
+
+    .orb-stage {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      text-align: center;
+      padding: 12px;
+    }
+
+    .pearl-orb {
+      width: 148px;
+      height: 148px;
+      border-radius: 50%;
+      position: relative;
+      background:
+        radial-gradient(circle at 32% 28%, #FFFFFF 0%, #FFE4B5 22%, var(--marigold) 48%, var(--lotus) 76%, #4527A0 100%);
+      box-shadow:
+        0 0 42px rgba(255, 181, 71, 0.52),
+        0 0 85px rgba(255, 111, 174, 0.30),
+        inset -12px -18px 34px rgba(10, 6, 30, 0.55);
+      animation: orbFloat 5s ease-in-out infinite, orbPulse 3.6s ease-in-out infinite;
+    }
+
+    .pearl-ring {
+      position: absolute;
+      inset: -16px;
+      border-radius: 50%;
+      border: 1px solid rgba(63, 224, 208, 0.35);
+      animation: ringSpin 9s linear infinite;
+    }
+
+    .pearl-ring::after {
+      content: '';
+      position: absolute;
+      top: -4px;
+      left: 50%;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--lagoon);
+      box-shadow: 0 0 12px var(--lagoon);
+    }
+
+    @keyframes orbFloat {
+      0%, 100% { transform: translateY(0px) scale(1); }
+      50% { transform: translateY(-9px) scale(1.03); }
+    }
+
+    @keyframes orbPulse {
+      0%, 100% { filter: brightness(1); }
+      50% { filter: brightness(1.12); }
+    }
+
+    @keyframes ringSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    .orb-caption {
+      font-family: 'Instrument Serif', serif;
+      font-size: 1.45rem;
+      color: var(--text-primary);
+    }
+
+    .orb-sub {
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+      background: rgba(255, 255, 255, 0.05);
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .phone-dock {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      align-items: center;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 22px;
+      padding: 8px 10px;
+      font-size: 0.64rem;
+      color: var(--text-secondary);
+      text-align: center;
+    }
+
+    .dock-orb {
+      width: 28px;
+      height: 28px;
+      margin: 0 auto;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #FFF, var(--marigold) 55%, var(--lotus));
+      box-shadow: 0 0 12px rgba(255, 181, 71, 0.5);
+    }
+
+    /* Sections */
+    section {
+      padding: 56px 0;
+    }
+
+    .section-title {
+      font-family: 'Instrument Serif', serif;
+      font-size: clamp(2rem, 3.8vw, 2.8rem);
+      font-weight: 400;
+      margin-bottom: 10px;
+    }
+
+    .section-desc {
+      color: var(--text-secondary);
+      max-width: 620px;
+      margin-bottom: 32px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+
+    .card:hover {
+      border-color: var(--border-glow);
+      transform: translateY(-3px);
+    }
+
+    .card-tag {
+      display: inline-block;
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+      background: rgba(255, 181, 71, 0.12);
+      color: var(--marigold);
+    }
+
+    .card-tag.pink {
+      background: rgba(255, 111, 174, 0.12);
+      color: var(--lotus);
+    }
+
+    .card-tag.teal {
+      background: rgba(63, 224, 208, 0.12);
+      color: var(--lagoon);
+    }
+
+    .card h3 {
+      font-size: 1.12rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .card p {
+      color: var(--text-secondary);
+      font-size: 0.92rem;
+    }
+
+    /* Steps */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+
+    .step-num {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      background: rgba(255, 181, 71, 0.16);
+      color: var(--marigold);
+      margin-bottom: 14px;
+    }
+
+    /* Repo Config Box for Owner */
+    .owner-box {
+      margin-top: 28px;
+      background: rgba(14, 12, 29, 0.9);
+      border: 1px dashed rgba(255, 255, 255, 0.16);
+      border-radius: var(--radius-lg);
+      padding: 18px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .owner-box code {
+      background: rgba(255, 255, 255, 0.07);
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      color: var(--lagoon);
+      word-break: break-all;
+    }
+
+    footer {
+      padding: 36px 0 48px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      color: var(--text-secondary);
+      font-size: 0.88rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    @media (max-width: 900px) {
+      .hero {
+        grid-template-columns: 1fr;
+        padding-top: 40px;
+        text-align: left;
+      }
+      .grid-3, .steps-grid {
+        grid-template-columns: 1fr;
+      }
+      .nav-links a:not(.nav-cta) {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-bg"></div>
+
+  <header>
+    <div class="container nav-row">
+      <a class="brand" href="#">
+        <div class="brand-dot" aria-hidden="true"></div>
+        <span class="brand-name">Two AI</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#install">How to Install</a>
+        <a id="nav-releases-link" href="#download" class="nav-cta">Download APK</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero" id="download">
+      <div>
+        <div class="pill-badge">
+          <span class="pill-dot"></span>
+          <span>Android 8.0+ • Direct APK Release</span>
+        </div>
+        <h1>A Pearl of Light <span class="accent">in Your Pocket</span></h1>
+        <p class="hero-sub">
+          Two AI is a voice-first personal assistant for Android featuring real-time Hinglish &amp; English voice streaming, Live Camera Vision, sentiment-adaptive UI, Call Assistant screening, and Website Forge.
+        </p>
+
+        <div class="download-panel">
+          <div class="download-actions">
+            <a id="apk-download-btn" class="btn-primary" href="#" rel="noopener">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span id="download-btn-label">Download Two AI APK</span>
+            </a>
+            <button id="copy-link-btn" type="button" class="btn-secondary">Copy Direct Link</button>
+          </div>
+
+          <div class="release-meta">
+            <span>Version: <strong id="release-version">Latest</strong></span>
+            <span>Size: <strong id="release-size">Checking...</strong></span>
+            <span>Package: <strong>com.aistudio.twoassistant.ai</strong></span>
+          </div>
+          <p id="release-status-note" class="status-note"></p>
+        </div>
+      </div>
+
+      <div class="hero-visual">
+        <div class="phone-frame" aria-label="Two AI app preview">
+          <div class="phone-notch"></div>
+          <div class="orb-stage">
+            <div class="pearl-orb">
+              <div class="pearl-ring"></div>
+            </div>
+            <div>
+              <div class="orb-caption">Two is listening</div>
+              <div class="orb-sub">Voice • Vision • Call Shield • Memory</div>
+            </div>
+          </div>
+          <div class="phone-dock">
+            <span>Home</span>
+            <span>Chat</span>
+            <div><div class="dock-orb"></div></div>
+            <span>Memory</span>
+            <span>Settings</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <h2 class="section-title">Built for Real Everyday Flow</h2>
+      <p class="section-desc">
+        Dual-engine intelligence powered by Gemini Live &amp; Groq, combined with encrypted local memory and hardware-backed Keystore protection.
+      </p>
+
+      <div class="grid-3">
+        <article class="card">
+          <span class="card-tag">Voice + Chat</span>
+          <h3>Natural Hinglish &amp; English</h3>
+          <p>Speak hands-free through the reactive Pearl Orb or switch to typed tool-calling chat with live web search grounding.</p>
+        </article>
+
+        <article class="card">
+          <span class="card-tag pink">Live Vision</span>
+          <h3>Camera &amp; Face Recognition</h3>
+          <p>Point your camera to understand scenes or recognize registered faces securely on-device with CameraX and ML Kit.</p>
+        </article>
+
+        <article class="card">
+          <span class="card-tag teal">Call Assistant</span>
+          <h3>Smart Call Screening</h3>
+          <p>On-device spam screening, conditional call forwarding wizard, and encrypted call memory with quick Hinglish summaries.</p>
+        </article>
+
+        <article class="card">
+          <span class="card-tag pink">Emotional Tone</span>
+          <h3>Sentiment-Adaptive Theme</h3>
+          <p>Conversation sentiment dynamically tunes the UI palette and Riya companion expressions in real time.</p>
+        </article>
+
+        <article class="card">
+          <span class="card-tag">Website Forge</span>
+          <h3>Voice-to-Website Builder</h3>
+          <p>Ask Two to create a website and watch it plan, code, and preview a responsive interactive page in seconds.</p>
+        </article>
+
+        <article class="card">
+          <span class="card-tag teal">Zero-Leak Vault</span>
+          <h3>Encrypted On-Device Memory</h3>
+          <p>API keys stay encrypted via Android Keystore AES-GCM, and your personal memories remain protected in SQLCipher Room.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="install">
+      <h2 class="section-title">How to Install the APK</h2>
+      <p class="section-desc">
+        Takes less than 1 minute. Direct GitHub Releases hosting — zero ads, zero third-party wrappers.
+      </p>
+
+      <div class="steps-grid">
+        <div class="card">
+          <div class="step-num">1</div>
+          <h3>Tap Download APK</h3>
+          <p>Tap the <strong>Download Two AI APK</strong> button above to fetch the latest release directly from GitHub.</p>
+        </div>
+
+        <div class="card">
+          <div class="step-num">2</div>
+          <h3>Allow Browser Install</h3>
+          <p>Open the downloaded <code>.apk</code> file and allow <em>Install unknown apps</em> for Chrome or Files if Android prompts you.</p>
+        </div>
+
+        <div class="card">
+          <div class="step-num">3</div>
+          <h3>Add Keys &amp; Start</h3>
+          <p>Open <strong>Two AI → Settings → AI Engines</strong>, paste your Gemini / Groq key, and tap the Pearl Orb to talk.</p>
+        </div>
+      </div>
+
+      <div class="owner-box">
+        <div>
+          <strong>Direct APK Endpoint:</strong>
+          <code id="direct-endpoint-preview">https://github.com/&lt;username&gt;/&lt;repo&gt;/releases/latest/download/two-ai.apk</code>
+        </div>
+        <a id="all-releases-btn" href="https://github.com" target="_blank" rel="noopener" class="btn-secondary">View GitHub Releases</a>
+      </div>
+    </section>
+
+    <footer>
+      <span>Two AI for Android • Direct Release Distribution</span>
+      <span>Built with Kotlin, Jetpack Compose &amp; Material 3</span>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      const DEFAULT_APK_NAME = "two-ai.apk";
+      const params = new URLSearchParams(window.location.search);
+      const explicitRepo = params.get("repo");
+
+      let ownerRepo = explicitRepo || "";
+      if (!ownerRepo && window.location.hostname.endsWith(".github.io")) {
+        const owner = window.location.hostname.replace(".github.io", "");
+        const parts = window.location.pathname.split("/").filter(Boolean);
+        if (owner && parts.length > 0) {
+          ownerRepo = owner + "/" + parts[0];
+        } else if (owner) {
+          ownerRepo = owner + "/" + owner + ".github.io";
+        }
+      }
+
+      const downloadBtn = document.getElementById("apk-download-btn");
+      const downloadLabel = document.getElementById("download-btn-label");
+      const navCta = document.getElementById("nav-releases-link");
+      const allReleasesBtn = document.getElementById("all-releases-btn");
+      const versionEl = document.getElementById("release-version");
+      const sizeEl = document.getElementById("release-size");
+      const statusEl = document.getElementById("release-status-note");
+      const endpointPreview = document.getElementById("direct-endpoint-preview");
+      const copyBtn = document.getElementById("copy-link-btn");
+
+      let resolvedDownloadUrl = "#install";
+
+      function formatBytes(bytes) {
+        if (!bytes || bytes <= 0) return "APK";
+        const mb = bytes / (1024 * 1024);
+        return mb.toFixed(1) + " MB";
+      }
+
+      function applyRepoUrls(repoSlug) {
+        const fallbackUrl = "https://github.com/" + repoSlug + "/releases/latest/download/" + DEFAULT_APK_NAME;
+        const releasesPage = "https://github.com/" + repoSlug + "/releases";
+        resolvedDownloadUrl = fallbackUrl;
+        downloadBtn.href = fallbackUrl;
+        navCta.href = fallbackUrl;
+        allReleasesBtn.href = releasesPage;
+        endpointPreview.textContent = fallbackUrl;
+
+        fetch("https://api.github.com/repos/" + repoSlug + "/releases/latest")
+          .then(function (res) {
+            if (!res.ok) throw new Error("No published release yet");
+            return res.json();
+          })
+          .then(function (release) {
+            if (release.tag_name) {
+              versionEl.textContent = release.tag_name;
+            }
+            const assets = Array.isArray(release.assets) ? release.assets : [];
+            const apkAsset = assets.find(function (a) {
+              return a.name && a.name.toLowerCase().endsWith(".apk");
+            });
+            if (apkAsset && apkAsset.browser_download_url) {
+              resolvedDownloadUrl = apkAsset.browser_download_url;
+              downloadBtn.href = resolvedDownloadUrl;
+              navCta.href = resolvedDownloadUrl;
+              sizeEl.textContent = formatBytes(apkAsset.size);
+              downloadLabel.textContent = "Download " + (release.tag_name || "Latest") + " APK";
+            } else {
+              sizeEl.textContent = "Pending upload";
+              statusEl.style.display = "block";
+              statusEl.textContent = "Release found, lekin abhi .apk asset attach nahi hua hai. Releases page par .apk upload karein.";
+              downloadBtn.href = releasesPage;
+            }
+          })
+          .catch(function () {
+            sizeEl.textContent = "Ready on GitHub";
+            statusEl.style.display = "block";
+            statusEl.textContent = "Tip: Apni repo ke Releases section me pehla .apk publish karte hi direct download link live ho jayega.";
+          });
+      }
+
+      if (ownerRepo && ownerRepo.includes("/")) {
+        applyRepoUrls(ownerRepo);
+      } else {
+        sizeEl.textContent = "GitHub Pages Ready";
+        statusEl.style.display = "block";
+        statusEl.textContent = "GitHub Pages on karne par ye button automatically aapki repo ke latest APK release se connect ho jayega (ya URL me ?repo=username/repo-name pass karein).";
+      }
+
+      copyBtn.addEventListener("click", function () {
+        const textToCopy = resolvedDownloadUrl.startsWith("http")
+          ? resolvedDownloadUrl
+          : window.location.href;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(textToCopy).then(function () {
+            copyBtn.textContent = "Copied!";
+            setTimeout(function () {
+              copyBtn.textContent = "Copy Direct Link";
+            }, 2000);
+          });
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
