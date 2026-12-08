@@ -67,7 +67,8 @@ fun HomeScreen(
     onNavigateToSettings: () -> Unit,
     onNavigateToForge: (String) -> Unit,
     onNavigateToDoctor: () -> Unit,
-    onNavigateToCallAssistant: () -> Unit = {}
+    onNavigateToCallAssistant: () -> Unit = {},
+    onNavigateToAutoReply: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val colors = LocalNovaColors.current
@@ -276,6 +277,12 @@ fun HomeScreen(
                 false
             ).collectAsState(initial = false)
 
+            val autoReplyEnabled by NovaPreferences.getFlow(
+                context,
+                NovaPreferences.KEY_AUTOREPLY_ENABLED,
+                false
+            ).collectAsState(initial = false)
+
             // Status Chips Row
             Row(
                 modifier = Modifier
@@ -284,6 +291,11 @@ fun HomeScreen(
                     .padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                StatusChip(
+                    label = if (autoReplyEnabled) "Auto-Reply: ON" else "Auto-Reply: Setup",
+                    light = if (autoReplyEnabled) StatusLight.GREEN else StatusLight.AMBER,
+                    onClick = onNavigateToAutoReply
+                )
                 StatusChip(
                     label = if (callAssistantEnabled) "Call Assistant: ON" else "Call Assistant: Setup",
                     light = if (callAssistantEnabled) StatusLight.GREEN else StatusLight.AMBER,
@@ -321,6 +333,7 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 val quickPrompts = listOf(
+                    "Instagram pe jo message aaya hai usko reply kar do" to { onNavigateToAutoReply() },
                     "Ek luxury cafe ki website banao" to { onNavigateToForge("luxury cafe") },
                     "YouTube kholo" to { onNavigateToChat() },
                     "Rahul ko WhatsApp message bhejo" to { onNavigateToChat() },

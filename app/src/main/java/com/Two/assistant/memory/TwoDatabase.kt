@@ -6,6 +6,9 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.Two.assistant.autoreply.AutoReplyDao
+import com.Two.assistant.autoreply.AutoReplyMessageEntity
+import com.Two.assistant.autoreply.AutoReplyRuleEntity
 import com.Two.assistant.call.CallMemoryDao
 import com.Two.assistant.call.CallNoteEntity
 import com.Two.assistant.call.CallSessionEntity
@@ -23,14 +26,17 @@ import com.Two.assistant.call.CallTurnEntity
         CallSessionEntity::class,
         CallSessionFts::class,
         CallTurnEntity::class,
-        CallNoteEntity::class
+        CallNoteEntity::class,
+        AutoReplyRuleEntity::class,
+        AutoReplyMessageEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class TwoDatabase : RoomDatabase() {
     abstract fun memoryDao(): MemoryDao
     abstract fun callMemoryDao(): CallMemoryDao
+    abstract fun autoReplyDao(): AutoReplyDao
 
     companion object {
         @Volatile
@@ -222,6 +228,53 @@ abstract class TwoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `auto_reply_rules` (
+                        `id` TEXT NOT NULL,
+                        `platform` TEXT NOT NULL,
+                        `contactFilter` TEXT NOT NULL,
+                        `instruction` TEXT NOT NULL,
+                        `tone` TEXT NOT NULL,
+                        `enabled` INTEGER NOT NULL,
+                        `allowGroups` INTEGER NOT NULL,
+                        `maxTurnsPerChat` INTEGER NOT NULL,
+                        `cooldownSec` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_auto_reply_rules_platform` ON `auto_reply_rules` (`platform`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_auto_reply_rules_enabled` ON `auto_reply_rules` (`enabled`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `auto_reply_messages` (
+                        `id` TEXT NOT NULL,
+                        `platform` TEXT NOT NULL,
+                        `senderKey` TEXT NOT NULL,
+                        `senderName` TEXT NOT NULL,
+                        `direction` TEXT NOT NULL,
+                        `text` TEXT NOT NULL,
+                        `ruleId` TEXT,
+                        `status` TEXT NOT NULL,
+                        `timestamp` INTEGER NOT NULL,
+                        `isRead` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_auto_reply_messages_platform` ON `auto_reply_messages` (`platform`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_auto_reply_messages_senderKey` ON `auto_reply_messages` (`senderKey`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_auto_reply_messages_timestamp` ON `auto_reply_messages` (`timestamp`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_auto_reply_messages_isRead` ON `auto_reply_messages` (`isRead`)")
+            }
+        }
+
         fun getInstance(context: Context): TwoDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -229,7 +282,7 @@ abstract class TwoDatabase : RoomDatabase() {
                     TwoDatabase::class.java,
                     "two_encrypted_memory.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance

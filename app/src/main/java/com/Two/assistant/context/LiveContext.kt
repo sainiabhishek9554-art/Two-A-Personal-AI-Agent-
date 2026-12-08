@@ -9,6 +9,7 @@ import android.os.BatteryManager
 import com.Two.assistant.BuildStamp
 import com.Two.assistant.agent.TwoAccessibilityService
 import com.Two.assistant.agent.TwoNotificationListenerService
+import com.Two.assistant.autoreply.AutoReplyThreadStore
 import com.Two.assistant.sentiment.SentimentStateManager
 import com.Two.assistant.vision.VisionStateManager
 import java.text.SimpleDateFormat
@@ -79,6 +80,7 @@ object LiveContext {
             else -> "DISABLED (call open_device_settings('accessibility') if screen control is needed)"
         }
         val notifStatus = if (TwoNotificationListenerService.isConnected) "CONNECTED" else "DISABLED"
+        val capturedSocialCount = AutoReplyThreadStore.listThreads(limit = 20).size
         val currentPkg = TwoAccessibilityService.lastActivePackage ?: "unknown"
         val visionSummary = VisionStateManager.buildVisionContextSummary(context)
         val sentimentSnap = SentimentStateManager.snapshot.value
@@ -98,7 +100,7 @@ object LiveContext {
         $visionSummary
         Automation Flavor: ${BuildStamp.currentFlavor.uppercase(Locale.ROOT)}
         Accessibility Automation: $a11yStatus
-        Notification Access: $notifStatus
+        Notification Access: $notifStatus ($capturedSocialCount captured Instagram/Facebook/WhatsApp thread(s) ready)
         Last Foreground Package: $currentPkg
         """.trimIndent()
     }

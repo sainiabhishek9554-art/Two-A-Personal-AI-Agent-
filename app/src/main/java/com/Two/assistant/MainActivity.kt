@@ -78,6 +78,7 @@ import com.Two.assistant.ui.screens.PersonaPickerScreen
 import com.Two.assistant.ui.screens.SettingsScreen
 import com.Two.assistant.ui.screens.SketchScreen
 import com.Two.assistant.ui.screens.VoiceScreen
+import com.Two.assistant.ui.screens.autoreply.AutoReplyScreen
 import com.Two.assistant.ui.screens.call.CallAssistantScreen
 import com.Two.assistant.ui.screens.call.CallTranscriptScreen
 import com.Two.assistant.ui.screens.forge.ForgeScreen
@@ -189,7 +190,8 @@ class MainActivity : ComponentActivity() {
                                             navController.navigate("forge")
                                         },
                                         onNavigateToDoctor = { navController.navigate("doctor") },
-                                        onNavigateToCallAssistant = { navController.navigate("call_assistant") }
+                                        onNavigateToCallAssistant = { navController.navigate("call_assistant") },
+                                        onNavigateToAutoReply = { navController.navigate("auto_reply") }
                                     )
                                 }
 
@@ -221,10 +223,17 @@ class MainActivity : ComponentActivity() {
                                         onNavigateToMemory = { navController.navigate("memory") },
                                         onNavigateToFaceRecognition = { navController.navigate("face_recognition") },
                                         onNavigateToCallAssistant = { navController.navigate("call_assistant") },
+                                        onNavigateToAutoReply = { navController.navigate("auto_reply") },
                                         onNavigateToPermissions = { navController.navigate("permissions") },
                                         onNavigateToDoctor = { navController.navigate("doctor") },
                                         onNavigateToSketch = { navController.navigate("sketch") },
                                         onNavigateToAbout = { navController.navigate("about") }
+                                    )
+                                }
+
+                                composable("auto_reply") {
+                                    AutoReplyScreen(
+                                        onBack = { navController.popBackStack() }
                                     )
                                 }
 

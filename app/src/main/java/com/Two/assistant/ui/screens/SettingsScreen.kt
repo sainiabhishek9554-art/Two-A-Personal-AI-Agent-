@@ -95,6 +95,7 @@ fun SettingsScreen(
     onNavigateToMemory: () -> Unit,
     onNavigateToFaceRecognition: () -> Unit,
     onNavigateToCallAssistant: () -> Unit = {},
+    onNavigateToAutoReply: () -> Unit = {},
     onNavigateToPermissions: () -> Unit,
     onNavigateToDoctor: () -> Unit,
     onNavigateToSketch: () -> Unit,
@@ -644,10 +645,17 @@ fun SettingsScreen(
                 NovaGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 6.dp) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         NovaSettingsRow(
+                            title = "Social Auto-Reply Engine",
+                            subtitle = "Instagram, Facebook & WhatsApp AI auto-reply & rules",
+                            leadingIcon = Icons.Default.NotificationsActive,
+                            trailingBadge = "NEW",
+                            onClick = onNavigateToAutoReply
+                        )
+                        NovaSettingsDivider()
+                        NovaSettingsRow(
                             title = "Call Assistant & Screening",
                             subtitle = "Spam screening, forwarding wizard, call history & rules",
                             leadingIcon = Icons.Default.Call,
-                            trailingBadge = "NEW",
                             onClick = onNavigateToCallAssistant
                         )
                         NovaSettingsDivider()

@@ -25,6 +25,7 @@ import com.Two.assistant.agent.SocialAgentFacade
 import com.Two.assistant.agent.TwoAccessibilityService
 import com.Two.assistant.agent.TwoNotificationListenerService
 import com.Two.assistant.agent.WhatsAppAgent
+import com.Two.assistant.autoreply.AutoReplyEngine
 import com.Two.assistant.call.BridgeRegistry
 import com.Two.assistant.call.CallAssistantConfig
 import com.Two.assistant.call.CallMemoryRepository
@@ -827,6 +828,60 @@ class TwoApp : Application() {
                 val title = args.optString("title", null)
                 val dryRun = args.optBoolean("dry_run", false)
                 SocialAgentFacade.executeTask(this@TwoApp, platform, caption, title, dryRun = dryRun)
+            }
+            "list_social_messages" -> {
+                val platform = args.optString("platform", "").trim().takeIf { it.isNotBlank() }
+                val unreadOnly = args.optBoolean("unread_only", false)
+                val limit = args.optInt("limit", 10).coerceIn(1, 30)
+                val payload = AutoReplyEngine.listMessagesForTool(this@TwoApp, platform, unreadOnly, limit)
+                ToolExecutionResult(status = "done_verified", detail = payload.toString())
+            }
+            "reply_social_message" -> {
+                val platform = args.optString("platform", "").trim().takeIf { it.isNotBlank() }
+                val sender = args.optString("sender", "").trim().takeIf { it.isNotBlank() }
+                val replyText = args.optString("reply_text", "").trim().takeIf { it.isNotBlank() }
+                val instruction = args.optString("instruction", "").trim().takeIf { it.isNotBlank() }
+                val enableAutoChat = args.optBoolean("enable_auto_chat", false)
+                val autoChatInstr = args.optString("auto_chat_instruction", "").trim().takeIf { it.isNotBlank() }
+                val maxAutoTurns = args.optInt("max_auto_turns", 10).coerceIn(1, 30)
+                val (status, detail) = AutoReplyEngine.replyToMessageForTool(
+                    context = this@TwoApp,
+                    platformRaw = platform,
+                    senderQuery = sender,
+                    explicitReplyText = replyText,
+                    instruction = instruction,
+                    enableAutoChat = enableAutoChat,
+                    autoChatInstruction = autoChatInstr,
+                    maxAutoTurns = maxAutoTurns
+                )
+                ToolExecutionResult(status = status, detail = detail)
+            }
+            "configure_auto_reply" -> {
+                val action = args.optString("action", "STATUS")
+                val platform = args.optString("platform", "ALL").trim().takeIf { it.isNotBlank() }
+                val contactFilter = args.optString("contact_filter", "").trim().takeIf { it.isNotBlank() }
+                val instruction = args.optString("instruction", "").trim().takeIf { it.isNotBlank() }
+                val tone = args.optString("tone", "").trim().takeIf { it.isNotBlank() }
+                val allowGroups = if (args.has("allow_groups")) args.optBoolean("allow_groups", false) else null
+                val maxTurns = if (args.has("max_turns")) args.optInt("max_turns", 10) else null
+                val payload = AutoReplyEngine.configureAutoReplyForTool(
+                    context = this@TwoApp,
+                    actionRaw = action,
+                    platformRaw = platform,
+                    contactFilter = contactFilter,
+                    instruction = instruction,
+                    toneRaw = tone,
+                    allowGroups = allowGroups,
+                    maxTurns = maxTurns
+                )
+                ToolExecutionResult(status = "done_verified", detail = payload.toString())
+            }
+            "get_auto_reply_history" -> {
+                val platform = args.optString("platform", "").trim().takeIf { it.isNotBlank() }
+                val sender = args.optString("sender", "").trim().takeIf { it.isNotBlank() }
+                val limit = args.optInt("limit", 15).coerceIn(1, 50)
+                val payload = AutoReplyEngine.getHistoryForTool(this@TwoApp, platform, sender, limit)
+                ToolExecutionResult(status = "done_verified", detail = payload.toString())
             }
             else -> ToolExecutionResult(status = "error", detail = "Unknown tool: $name")
         }

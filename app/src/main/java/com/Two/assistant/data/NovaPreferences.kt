@@ -68,6 +68,13 @@ object NovaPreferences {
     val KEY_CALL_BLOCK_LIST_JSON = stringPreferencesKey("call_block_list_json")
     val KEY_CALL_REMOTE_PLAY_SAFE = booleanPreferencesKey("call_remote_play_safe")
 
+    // Social Auto-Reply Engine Keys (Instagram, Facebook, WhatsApp)
+    val KEY_AUTOREPLY_ENABLED = booleanPreferencesKey("autoreply_enabled")
+    val KEY_AUTOREPLY_DEFAULT_TONE = stringPreferencesKey("autoreply_default_tone")
+    val KEY_AUTOREPLY_DEFAULT_INSTRUCTION = stringPreferencesKey("autoreply_default_instruction")
+    val KEY_AUTOREPLY_DEBOUNCE_SEC = intPreferencesKey("autoreply_debounce_sec")
+    val KEY_AUTOREPLY_NOTIFY_OWNER = booleanPreferencesKey("autoreply_notify_owner")
+
     // Defaults
     const val DEFAULT_ASSISTANT_NAME = "Two"
     const val DEFAULT_ORB_STYLE = "SOLARIS"
@@ -80,6 +87,9 @@ object NovaPreferences {
     const val DEFAULT_CALL_RING_DELAY = 10
     const val DEFAULT_CALL_LANGUAGE = "Hinglish"
     const val DEFAULT_CALL_INTRO_LINE = "Namaste, main Two bol rahi hoon — unke personal AI assistant."
+    const val DEFAULT_AUTOREPLY_TONE = "NATURAL_HINGLISH"
+    const val DEFAULT_AUTOREPLY_INSTRUCTION = "Saamne wale ki baat samajhkar natural, polite aur helpful Hinglish mein jawab do. Koi fake promise ya payment/personal secret share mat karo."
+    const val DEFAULT_AUTOREPLY_DEBOUNCE_SEC = 3
 
     fun <T> getFlow(context: Context, key: Preferences.Key<T>, default: T): Flow<T> {
         return context.dataStore.data.map { preferences ->

@@ -608,6 +608,127 @@ object TwoToolCatalog {
                     })
                     put("required", JSONArray().put("contact"))
                 }
+            ),
+            ToolDefinition(
+                name = "list_social_messages",
+                description = "List recent incoming messages captured from Instagram, Facebook/Messenger, or WhatsApp notifications along with sender name, message text, and whether direct quick reply is ready.",
+                riskLevel = ToolRiskLevel.LOW,
+                parametersJson = JSONObject().apply {
+                    put("type", "object")
+                    put("properties", JSONObject().apply {
+                        put("platform", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "Optional filter: INSTAGRAM, FACEBOOK, WHATSAPP, or ALL")
+                        })
+                        put("unread_only", JSONObject().apply {
+                            put("type", "boolean")
+                            put("description", "If true, only list unread messages (default false)")
+                        })
+                        put("limit", JSONObject().apply {
+                            put("type", "integer")
+                            put("description", "Max messages to return (default 10)")
+                        })
+                    })
+                }
+            ),
+            ToolDefinition(
+                name = "reply_social_message",
+                description = "Reply directly to an incoming Instagram, Facebook/Messenger, or WhatsApp message via notification inline reply. Can send explicit reply_text OR automatically craft an intelligent human-like reply from the user's instruction, AND optionally turn on autonomous auto-chat for future messages from that sender.",
+                riskLevel = ToolRiskLevel.MEDIUM,
+                parametersJson = JSONObject().apply {
+                    put("type", "object")
+                    put("properties", JSONObject().apply {
+                        put("platform", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "Platform: INSTAGRAM, FACEBOOK, WHATSAPP, or omit for latest")
+                        })
+                        put("sender", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "Sender name or handle (or omit/'latest' to reply to the most recent message on that platform)")
+                        })
+                        put("reply_text", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "Exact reply text to send (optional if instruction is provided so Two drafts the reply smartly)")
+                        })
+                        put("instruction", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "User guidance on what/how to reply (e.g. 'Bolna main gym mein hoon shaam ko call karunga, chill Hinglish mein')")
+                        })
+                        put("enable_auto_chat", JSONObject().apply {
+                            put("type", "boolean")
+                            put("description", "Set true if the user said 'aage se koi message aaye toh apne aap baat kar lena' so Two handles subsequent replies automatically")
+                        })
+                        put("auto_chat_instruction", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "Custom ongoing conversation rules/persona/facts for future auto-replies to this sender")
+                        })
+                        put("max_auto_turns", JSONObject().apply {
+                            put("type", "integer")
+                            put("description", "Max automatic replies allowed for this thread (default 10)")
+                        })
+                    })
+                }
+            ),
+            ToolDefinition(
+                name = "configure_auto_reply",
+                description = "Enable, disable, update, pause, resume, or list Auto-Reply Engine rules for Instagram, Facebook, and WhatsApp with custom talking instructions, tone, and contact filters.",
+                riskLevel = ToolRiskLevel.MEDIUM,
+                parametersJson = JSONObject().apply {
+                    put("type", "object")
+                    put("properties", JSONObject().apply {
+                        put("action", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "Action: ENABLE, DISABLE, UPDATE, LIST_RULES, STATUS, DELETE_RULE, PAUSE_ALL, RESUME_ALL")
+                        })
+                        put("platform", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "INSTAGRAM, FACEBOOK, WHATSAPP, or ALL")
+                        })
+                        put("contact_filter", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "Specific contact/username or '*' for everyone on that platform")
+                        })
+                        put("instruction", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "User's exact instructions on how Two should talk and what to say/not say")
+                        })
+                        put("tone", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "NATURAL_HINGLISH, FRIENDLY, PROFESSIONAL, CONCISE, WARM_CARING, or CUSTOM")
+                        })
+                        put("allow_groups", JSONObject().apply {
+                            put("type", "boolean")
+                            put("description", "Whether to auto-reply in group chats too (default false)")
+                        })
+                        put("max_turns", JSONObject().apply {
+                            put("type", "integer")
+                            put("description", "Max consecutive AI replies per chat (default 10)")
+                        })
+                    })
+                    put("required", JSONArray().put("action"))
+                }
+            ),
+            ToolDefinition(
+                name = "get_auto_reply_history",
+                description = "Retrieve recent Instagram, Facebook, and WhatsApp auto-reply conversations and sent replies so Two can summarize who messaged and what Two replied.",
+                riskLevel = ToolRiskLevel.LOW,
+                parametersJson = JSONObject().apply {
+                    put("type", "object")
+                    put("properties", JSONObject().apply {
+                        put("platform", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "Optional platform filter: INSTAGRAM, FACEBOOK, WHATSAPP, or ALL")
+                        })
+                        put("sender", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "Optional sender name filter")
+                        })
+                        put("limit", JSONObject().apply {
+                            put("type", "integer")
+                            put("description", "Max log entries to return (default 15)")
+                        })
+                    })
+                }
             )
         )
 

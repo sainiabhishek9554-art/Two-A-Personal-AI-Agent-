@@ -2,6 +2,7 @@ package com.Two.assistant.agent
 
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.Two.assistant.autoreply.AutoReplyEngine
 import java.util.concurrent.ConcurrentLinkedQueue
 
 class TwoNotificationListenerService : NotificationListenerService() {
@@ -41,6 +42,11 @@ class TwoNotificationListenerService : NotificationListenerService() {
             while (recentNotifications.size > 30) {
                 recentNotifications.poll()
             }
+        }
+
+        try {
+            AutoReplyEngine.onIncomingNotification(applicationContext, sbn)
+        } catch (_: Throwable) {
         }
     }
 }
