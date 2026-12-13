@@ -67,6 +67,16 @@ object NovaPreferences {
     val KEY_CALL_ALLOW_LIST_JSON = stringPreferencesKey("call_allow_list_json")
     val KEY_CALL_BLOCK_LIST_JSON = stringPreferencesKey("call_block_list_json")
     val KEY_CALL_REMOTE_PLAY_SAFE = booleanPreferencesKey("call_remote_play_safe")
+    val KEY_CALL_AUTO_ANSWER_MODE = stringPreferencesKey("call_auto_answer_mode") // OFF, BUSY_MODE, AFTER_DELAY, UNKNOWN_ONLY, ALL
+    val KEY_CALL_AUTO_ANSWER_DELAY_SEC = intPreferencesKey("call_auto_answer_delay_sec")
+    val KEY_CALL_OWNER_BUSY_ACTIVE = booleanPreferencesKey("call_owner_busy_active")
+    val KEY_CALL_OWNER_BUSY_STATUS = stringPreferencesKey("call_owner_busy_status")
+    val KEY_CALL_SPEAKER_AI_ENABLED = booleanPreferencesKey("call_speaker_ai_enabled")
+    val KEY_CALL_SCREEN_UNKNOWN_WITH_AI = booleanPreferencesKey("call_screen_unknown_with_ai")
+    val KEY_CALL_BRIDGE_WS_URL = stringPreferencesKey("call_bridge_ws_url")
+    val KEY_CALL_SPECIAL_NUMBERS_JSON = stringPreferencesKey("call_special_numbers_json")
+    val KEY_CALL_IGNORE_UNKNOWN = booleanPreferencesKey("call_ignore_unknown")
+    val KEY_CALL_AUTO_CUT_SPAM = booleanPreferencesKey("call_auto_cut_spam")
 
     // Social Auto-Reply Engine Keys (Instagram, Facebook, WhatsApp)
     val KEY_AUTOREPLY_ENABLED = booleanPreferencesKey("autoreply_enabled")
@@ -85,8 +95,10 @@ object NovaPreferences {
     const val DEFAULT_THEME = "DARK"
     const val DEFAULT_WAKE_PHRASE = "Hey Two"
     const val DEFAULT_CALL_RING_DELAY = 10
+    const val DEFAULT_CALL_AUTO_ANSWER_DELAY = 12
     const val DEFAULT_CALL_LANGUAGE = "Hinglish"
-    const val DEFAULT_CALL_INTRO_LINE = "Namaste, main Two bol rahi hoon — unke personal AI assistant."
+    const val DEFAULT_CALL_INTRO_LINE = "Namaste, main Two bol raha hoon — unka personal AI assistant."
+    const val DEFAULT_CALL_BUSY_STATUS = "Abhi busy hain, aap apna zaroori message bata dein main note kar leta hoon."
     const val DEFAULT_AUTOREPLY_TONE = "NATURAL_HINGLISH"
     const val DEFAULT_AUTOREPLY_INSTRUCTION = "Saamne wale ki baat samajhkar natural, polite aur helpful Hinglish mein jawab do. Koi fake promise ya payment/personal secret share mat karo."
     const val DEFAULT_AUTOREPLY_DEBOUNCE_SEC = 3

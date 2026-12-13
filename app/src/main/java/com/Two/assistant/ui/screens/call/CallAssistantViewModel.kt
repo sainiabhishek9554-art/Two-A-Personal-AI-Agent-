@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.provider.ContactsContract
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -23,8 +24,12 @@ import com.Two.assistant.call.CallNoteEntity
 import com.Two.assistant.call.CallSessionDetail
 import com.Two.assistant.call.CallSessionEntity
 import com.Two.assistant.call.CallUrgency
+import android.speech.SpeechRecognizer
 import com.Two.assistant.call.SimSlotInfo
+import com.Two.assistant.call.TelecomFallbackCallMonitor
+import com.Two.assistant.call.TwoCallStateManager
 import com.Two.assistant.call.UssdDispatchResult
+import com.Two.assistant.data.KeyVault
 import com.Two.assistant.data.NovaPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -53,19 +58,27 @@ data class PermissionRationale(
     val description: String,
     val androidPermission: String? = null,
     val isRoleRequest: Boolean = false,
+    val isDialerRoleRequest: Boolean = false,
     val isBatteryExemption: Boolean = false
 )
 
 data class CallPermissionStatus(
     val readPhoneStateGranted: Boolean = false,
     val callPhoneGranted: Boolean = false,
+    val answerPhoneCallsGranted: Boolean = false,
+    val recordAudioGranted: Boolean = false,
     val readContactsGranted: Boolean = false,
     val postNotificationsGranted: Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU,
     val callScreeningSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
     val callScreeningRoleHeld: Boolean = false,
+    val dialerRoleHeld: Boolean = false,
     val batteryOptimizationIgnored: Boolean = false,
     val simSlots: List<SimSlotInfo> = emptyList(),
-    val isPlayRestricted: Boolean = false
+    val isPlayRestricted: Boolean = false,
+    val inCallServiceAttached: Boolean = false,
+    val fallbackMonitorActive: Boolean = false,
+    val speechRecognizerReady: Boolean = false,
+    val hasAiKey: Boolean = false
 )
 
 class CallAssistantViewModel(application: Application) : AndroidViewModel(application) {
@@ -86,6 +99,9 @@ class CallAssistantViewModel(application: Application) : AndroidViewModel(applic
 
     private val _ussdStatusMessage = MutableStateFlow<String?>(null)
     val ussdStatusMessage: StateFlow<String?> = _ussdStatusMessage.asStateFlow()
+
+    private val _bridgeStatusMessage = MutableStateFlow<String?>(null)
+    val bridgeStatusMessage: StateFlow<String?> = _bridgeStatusMessage.asStateFlow()
 
     private val _pendingRationale = MutableStateFlow<PermissionRationale?>(null)
     val pendingRationale: StateFlow<PermissionRationale?> = _pendingRationale.asStateFlow()
@@ -151,6 +167,16 @@ class CallAssistantViewModel(application: Application) : AndroidViewModel(applic
             appContext,
             Manifest.permission.CALL_PHONE
         ) == PackageManager.PERMISSION_GRANTED
+        val answerCalls = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.ANSWER_PHONE_CALLS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else true
+        val recordAudio = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
         val readContacts = ContextCompat.checkSelfPermission(
             appContext,
             Manifest.permission.READ_CONTACTS
@@ -163,10 +189,9 @@ class CallAssistantViewModel(application: Application) : AndroidViewModel(applic
         } else true
 
         val screeningSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-        val roleHeld = if (screeningSupported) {
-            val rm = appContext.getSystemService(Context.ROLE_SERVICE) as? RoleManager
-            rm?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
-        } else false
+        val rm = if (screeningSupported) appContext.getSystemService(Context.ROLE_SERVICE) as? RoleManager else null
+        val roleHeld = rm?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
+        val dialerRoleHeld = rm?.isRoleHeld(RoleManager.ROLE_DIALER) == true
 
         val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val batteryIgnored = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -177,17 +202,29 @@ class CallAssistantViewModel(application: Application) : AndroidViewModel(applic
         if (_selectedSimSubId.value == null && sims.isNotEmpty()) {
             _selectedSimSubId.value = sims.first().subscriptionId
         }
+        if (readPhone) {
+            TelecomFallbackCallMonitor.ensureRegistered(appContext)
+        }
+        val speechReady = runCatching { SpeechRecognizer.isRecognitionAvailable(appContext) }.getOrDefault(false)
+        val hasKey = KeyVault.has(KeyVault.SLOT_GROQ) || KeyVault.has(KeyVault.SLOT_GEMINI)
 
         _permissionStatus.value = CallPermissionStatus(
             readPhoneStateGranted = readPhone,
             callPhoneGranted = callPhone,
+            answerPhoneCallsGranted = answerCalls,
+            recordAudioGranted = recordAudio,
             readContactsGranted = readContacts,
             postNotificationsGranted = postNotif,
             callScreeningSupported = screeningSupported,
             callScreeningRoleHeld = roleHeld,
+            dialerRoleHeld = dialerRoleHeld,
             batteryOptimizationIgnored = batteryIgnored,
             simSlots = sims,
-            isPlayRestricted = CallAssistantConfig.isPlayRestrictedMode()
+            isPlayRestricted = CallAssistantConfig.isPlayRestrictedMode(),
+            inCallServiceAttached = TwoCallStateManager.isInCallServiceAttached(),
+            fallbackMonitorActive = TelecomFallbackCallMonitor.isRegistered(),
+            speechRecognizerReady = speechReady,
+            hasAiKey = hasKey
         )
     }
 
@@ -204,6 +241,14 @@ class CallAssistantViewModel(application: Application) : AndroidViewModel(applic
         val rm = appContext.getSystemService(Context.ROLE_SERVICE) as? RoleManager ?: return null
         return if (rm.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
             rm.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)
+        } else null
+    }
+
+    fun buildDialerRoleIntent(): Intent? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val rm = appContext.getSystemService(Context.ROLE_SERVICE) as? RoleManager ?: return null
+        return if (rm.isRoleAvailable(RoleManager.ROLE_DIALER)) {
+            rm.createRequestRoleIntent(RoleManager.ROLE_DIALER)
         } else null
     }
 
@@ -331,6 +376,125 @@ class CallAssistantViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    fun updateAutoAnswerMode(modeId: String) {
+        viewModelScope.launch {
+            NovaPreferences.set(appContext, NovaPreferences.KEY_CALL_AUTO_ANSWER_MODE, modeId)
+            if (modeId != "OFF") {
+                NovaPreferences.set(appContext, NovaPreferences.KEY_CALL_ASSISTANT_ENABLED, true)
+            }
+            CallAssistantConfig.getSettings(appContext)
+        }
+    }
+
+    fun updateAutoAnswerDelay(seconds: Int) {
+        viewModelScope.launch {
+            NovaPreferences.set(appContext, NovaPreferences.KEY_CALL_AUTO_ANSWER_DELAY_SEC, seconds.coerceIn(2, 30))
+            CallAssistantConfig.getSettings(appContext)
+        }
+    }
+
+    fun toggleOwnerBusy(active: Boolean) {
+        viewModelScope.launch {
+            NovaPreferences.set(appContext, NovaPreferences.KEY_CALL_OWNER_BUSY_ACTIVE, active)
+            if (active) {
+                NovaPreferences.set(appContext, NovaPreferences.KEY_CALL_ASSISTANT_ENABLED, true)
+            }
+            CallAssistantConfig.getSettings(appContext)
+        }
+    }
+
+    fun updateOwnerBusyStatus(status: String) {
+        viewModelScope.launch {
+            NovaPreferences.set(appContext, NovaPreferences.KEY_CALL_OWNER_BUSY_STATUS, status.trim())
+            CallAssistantConfig.getSettings(appContext)
+        }
+    }
+
+    fun toggleSpeakerAi(enabled: Boolean) {
+        viewModelScope.launch {
+            NovaPreferences.set(appContext, NovaPreferences.KEY_CALL_SPEAKER_AI_ENABLED, enabled)
+            CallAssistantConfig.getSettings(appContext)
+        }
+    }
+
+    fun toggleScreenUnknownWithAi(enabled: Boolean) {
+        viewModelScope.launch {
+            NovaPreferences.set(appContext, NovaPreferences.KEY_CALL_SCREEN_UNKNOWN_WITH_AI, enabled)
+            if (enabled) {
+                NovaPreferences.set(appContext, NovaPreferences.KEY_CALL_IGNORE_UNKNOWN, false)
+                NovaPreferences.set(appContext, NovaPreferences.KEY_CALL_ASSISTANT_ENABLED, true)
+            }
+            val updated = CallAssistantConfig.getSettings(appContext)
+            if (updated.bridgeWsUrl.isNotBlank()) {
+                runCatching { com.Two.assistant.call.BridgeRegistry.client.syncSettings(updated) }
+            }
+        }
+    }
+
+    fun toggleIgnoreUnknownCalls(enabled: Boolean) {
+        viewModelScope.launch {
+            NovaPreferences.set(appContext, NovaPreferences.KEY_CALL_IGNORE_UNKNOWN, enabled)
+            if (enabled) {
+                NovaPreferences.set(appContext, NovaPreferences.KEY_CALL_SCREEN_UNKNOWN_WITH_AI, false)
+            }
+            val updated = CallAssistantConfig.getSettings(appContext)
+            if (updated.bridgeWsUrl.isNotBlank()) {
+                runCatching { com.Two.assistant.call.BridgeRegistry.client.syncSettings(updated) }
+            }
+        }
+    }
+
+    fun toggleAutoCutSpam(enabled: Boolean) {
+        viewModelScope.launch {
+            NovaPreferences.set(appContext, NovaPreferences.KEY_CALL_AUTO_CUT_SPAM, enabled)
+            if (enabled) {
+                NovaPreferences.set(appContext, NovaPreferences.KEY_CALL_ASSISTANT_ENABLED, true)
+            }
+            val updated = CallAssistantConfig.getSettings(appContext)
+            if (updated.bridgeWsUrl.isNotBlank()) {
+                runCatching { com.Two.assistant.call.BridgeRegistry.client.syncSettings(updated) }
+            }
+        }
+    }
+
+    fun updateBridgeWsUrl(url: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val clean = url.trim()
+            NovaPreferences.set(appContext, NovaPreferences.KEY_CALL_BRIDGE_WS_URL, clean)
+            val updated = CallAssistantConfig.getSettings(appContext)
+            if (updated.bridgeWsUrl.isNotBlank()) {
+                val client = com.Two.assistant.call.BridgeRegistry.client as? com.Two.assistant.call.HybridBridgeClient
+                if (client != null) {
+                    val (_, msg) = client.testConnection(updated.bridgeWsUrl)
+                    _bridgeStatusMessage.value = msg
+                    runCatching { client.syncSettings(updated) }
+                } else {
+                    runCatching { com.Two.assistant.call.BridgeRegistry.client.syncSettings(updated) }
+                }
+            } else {
+                _bridgeStatusMessage.value = "Bridge URL cleared — using On-Device Speakerphone AI."
+            }
+        }
+    }
+
+    fun testBridgeConnection(urlInput: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val clean = urlInput.trim()
+            if (clean != settings.value.bridgeWsUrl) {
+                NovaPreferences.set(appContext, NovaPreferences.KEY_CALL_BRIDGE_WS_URL, clean)
+                CallAssistantConfig.getSettings(appContext)
+            }
+            _bridgeStatusMessage.value = "Checking bridge health..."
+            val client = com.Two.assistant.call.BridgeRegistry.client as? com.Two.assistant.call.HybridBridgeClient
+                ?: com.Two.assistant.call.HybridBridgeClient(appContext)
+            val (ok, msg) = client.testConnection(clean)
+            if (ok) {
+                runCatching { client.syncSettings(CallAssistantConfig.getSettings(appContext)) }
+            }
+            _bridgeStatusMessage.value = msg
+        }
+    }
+
     fun addAllowNumber(number: String) {
         viewModelScope.launch { CallAssistantConfig.addAllowListNumber(appContext, number) }
     }
@@ -345,6 +509,68 @@ class CallAssistantViewModel(application: Application) : AndroidViewModel(applic
 
     fun removeBlockNumber(number: String) {
         viewModelScope.launch { CallAssistantConfig.removeBlockListNumber(appContext, number) }
+    }
+
+    fun addSpecialNumber(number: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            CallAssistantConfig.addSpecialNumber(appContext, number)
+            val updated = CallAssistantConfig.getSettings(appContext)
+            if (updated.bridgeWsUrl.isNotBlank()) {
+                runCatching { com.Two.assistant.call.BridgeRegistry.client.syncSettings(updated) }
+            }
+        }
+    }
+
+    fun removeSpecialNumber(number: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            CallAssistantConfig.removeSpecialNumber(appContext, number)
+            val updated = CallAssistantConfig.getSettings(appContext)
+            if (updated.bridgeWsUrl.isNotBlank()) {
+                runCatching { com.Two.assistant.call.BridgeRegistry.client.syncSettings(updated) }
+            }
+        }
+    }
+
+    fun addSpecialFromContactUri(contactUri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val hasContacts = ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.READ_CONTACTS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasContacts) return@launch
+
+            val phone = runCatching {
+                var contactId: String? = null
+                appContext.contentResolver.query(
+                    contactUri,
+                    arrayOf(ContactsContract.Contacts._ID),
+                    null,
+                    null,
+                    null
+                )?.use { c ->
+                    if (c.moveToFirst()) contactId = c.getString(0)
+                }
+                if (contactId.isNullOrBlank()) return@runCatching null
+
+                appContext.contentResolver.query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+                    "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
+                    arrayOf(contactId),
+                    null
+                )?.use { pc ->
+                    if (pc.moveToFirst()) pc.getString(0)?.trim() else null
+                }
+            }.getOrNull()
+
+            if (!phone.isNullOrBlank()) {
+                CallAssistantConfig.addSpecialNumber(appContext, phone)
+                val updated = CallAssistantConfig.getSettings(appContext)
+                if (updated.bridgeWsUrl.isNotBlank()) {
+                    runCatching { com.Two.assistant.call.BridgeRegistry.client.syncSettings(updated) }
+                }
+            }
+        }
     }
 
     fun markAllNotesRead() {

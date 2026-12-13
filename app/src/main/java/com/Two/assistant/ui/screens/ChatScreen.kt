@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -64,6 +67,7 @@ import com.Two.assistant.memory.TwoDatabase
 import com.Two.assistant.persona.PersonaAssets
 import com.Two.assistant.persona.RiyaExpressionAvatar
 import com.Two.assistant.sentiment.SentimentStateManager
+import com.Two.assistant.ui.components.NovaGlassCard
 import com.Two.assistant.ui.components.OptionChips
 import com.Two.assistant.ui.fx.OrbStyle
 import com.Two.assistant.ui.fx.TwoOrb
@@ -537,6 +541,61 @@ fun ChatScreen(
                         if (msg.options.isNotEmpty()) {
                             OptionChips(options = msg.options) { selectedChoice ->
                                 sendUserMessage(selectedChoice)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // "Try saying" quick prompts shown cleanly above input bar when chat opens
+            AnimatedVisibility(visible = inputText.isEmpty() && !isTyping) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 2.dp)
+                ) {
+                    Text(
+                        text = "TRY SAYING",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                        color = colors.accent,
+                        modifier = Modifier.padding(horizontal = 18.dp)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val quickPrompts = remember {
+                        listOf(
+                            "Instagram pe jo message aaya hai usko reply kar do",
+                            "Sanu ko call karke poocho aaj shaam aa raha hai?",
+                            "Ek luxury cafe ki website banao",
+                            "Rahul ko WhatsApp message bhejo",
+                            "Is photo ko sketch bana do",
+                            "Aaj ka mausam aur taaza khabrein"
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp)
+                            .testTag("chat_try_saying_row"),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        quickPrompts.forEach { prompt ->
+                            NovaGlassCard(
+                                contentPadding = 12.dp,
+                                modifier = Modifier
+                                    .width(210.dp)
+                                    .clickable { sendUserMessage(prompt) }
+                            ) {
+                                Text(
+                                    text = "“$prompt”",
+                                    color = colors.textPrimary,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 2
+                                )
                             }
                         }
                     }

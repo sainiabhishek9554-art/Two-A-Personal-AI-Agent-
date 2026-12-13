@@ -126,6 +126,14 @@ object VoiceSessionManager {
     @Volatile
     private var isPipelineProcessing = false
 
+    @Volatile
+    private var lastUserSpeechHint: Pair<String, Long>? = null
+
+    fun getRecentUserSpeechHint(maxAgeMs: Long = 20_000L): String? {
+        val entry = lastUserSpeechHint ?: return null
+        return if (System.currentTimeMillis() - entry.second <= maxAgeMs) entry.first else null
+    }
+
     private data class VoiceConfig(
         val personality: Personality,
         val language: LanguagePreference,
@@ -474,7 +482,11 @@ object VoiceSessionManager {
                 if (activeSessionToken.get() != token || !_isActive.value) return@GeminiLiveClient
                 synchronized(currentUserTranscriptBuf) {
                     currentUserTranscriptBuf.append(delta)
-                    _userCaption.value = currentUserTranscriptBuf.toString().trim()
+                    val trimmed = currentUserTranscriptBuf.toString().trim()
+                    _userCaption.value = trimmed
+                    if (trimmed.isNotBlank()) {
+                        lastUserSpeechHint = trimmed to System.currentTimeMillis()
+                    }
                 }
             },
             onOutputTranscript = { delta ->
@@ -760,6 +772,7 @@ object VoiceSessionManager {
                     return@launch
                 }
 
+                lastUserSpeechHint = userText to System.currentTimeMillis()
                 _userCaption.value = userText
                 _statusText.value = "${cfg.assistantName} thinking..."
 
@@ -1125,6 +1138,10 @@ object VoiceSessionManager {
                 } catch (_: Exception) {}
             }
         }
+    }
+
+    suspend fun stopAndAwait(context: Context? = null) {
+        stopInternal(context)
     }
 
     fun stop(context: Context? = null) {

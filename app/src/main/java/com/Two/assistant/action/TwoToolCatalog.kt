@@ -117,7 +117,7 @@ object TwoToolCatalog {
             ),
             ToolDefinition(
                 name = "call_contact",
-                description = "Place a phone call to a contact. High risk: requires recipient verification.",
+                description = "Place a phone call. CRITICAL: If the user asks Two to speak, ask a question, or deliver ANY message on the call (e.g. '... ko call karo aur poocho ...'), you MUST pass `mission` and `mode='AI'` (or use `place_call`). Never call with empty mission when user gave a speaking/asking instruction!",
                 riskLevel = ToolRiskLevel.HIGH,
                 parametersJson = JSONObject().apply {
                     put("type", "object")
@@ -129,6 +129,18 @@ object TwoToolCatalog {
                         put("phone_number", JSONObject().apply {
                             put("type", "string")
                             put("description", "Optional explicit phone number")
+                        })
+                        put("mission", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "Required whenever user wants Two to say/ask anything on the call (e.g. 'kya banaya hai khane mein aaj')")
+                        })
+                        put("mode", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "NORMAL or AI (set AI whenever mission is present)")
+                        })
+                        put("confirmed", JSONObject().apply {
+                            put("type", "boolean")
+                            put("description", "Set true after user confirms AI call readback")
                         })
                     })
                     put("required", JSONArray().put("name"))
@@ -584,7 +596,7 @@ object TwoToolCatalog {
             ),
             ToolDefinition(
                 name = "place_call",
-                description = "Place a phone call in NORMAL mode (TelecomManager direct call) or AI mode (via Cloud Bridge with a mission). Exact contact match first, then fuzzy; asks which contact if ambiguous; reads back before dialing AI calls when confirmation is ON.",
+                description = "Place a phone call in NORMAL mode or autonomous AI MISSION mode (e.g., 'Sanu ko call karo aur poochlo aaj shaam ko aa raha hai ki nahi'). Whenever a mission/message for the caller is provided, use mode='AI'. Exact contact match first, then fuzzy; asks which contact if ambiguous; reads back before dialing AI calls when confirmation is ON.",
                 riskLevel = ToolRiskLevel.MEDIUM,
                 parametersJson = JSONObject().apply {
                     put("type", "object")
@@ -595,11 +607,15 @@ object TwoToolCatalog {
                         })
                         put("mode", JSONObject().apply {
                             put("type", "string")
-                            put("description", "NORMAL (direct device call) or AI (autonomous AI bridge call). Default NORMAL.")
+                            put("description", "NORMAL (direct device call) or AI (Two calls and speaks the mission to caller). Use AI whenever user wants Two to ask/tell something on the call.")
                         })
                         put("mission", JSONObject().apply {
                             put("type", "string")
-                            put("description", "Required goal/instructions when mode is AI, e.g. 'Ask if parcel delivered'")
+                            put("description", "Exact message or question Two should convey/ask the caller, e.g. 'Poocho aaj shaam ko aa rahe ho ya nahi'")
+                        })
+                        put("max_turns", JSONObject().apply {
+                            put("type", "integer")
+                            put("description", "Max conversational turns for AI mission call (default 8)")
                         })
                         put("confirmed", JSONObject().apply {
                             put("type", "boolean")
@@ -607,6 +623,56 @@ object TwoToolCatalog {
                         })
                     })
                     put("required", JSONArray().put("contact"))
+                }
+            ),
+            ToolDefinition(
+                name = "configure_call_assistant",
+                description = "Enable or configure Two's Call Assistant, Busy/Driving Mode, Custom Busy Message, and Auto-Answer Rules (OFF, BUSY_MODE, AFTER_DELAY, UNKNOWN_ONLY, ALL) via voice/chat command.",
+                riskLevel = ToolRiskLevel.MEDIUM,
+                parametersJson = JSONObject().apply {
+                    put("type", "object")
+                    put("properties", JSONObject().apply {
+                        put("master_enabled", JSONObject().apply {
+                            put("type", "boolean")
+                            put("description", "Turn Call Assistant ON or OFF")
+                        })
+                        put("busy_active", JSONObject().apply {
+                            put("type", "boolean")
+                            put("description", "Turn Boss Busy/Meeting/Driving mode ON or OFF")
+                        })
+                        put("busy_status", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "What Two should tell callers when busy (e.g., 'Abhishek abhi drive kar rahe hain')")
+                        })
+                        put("auto_answer_mode", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "OFF, BUSY_MODE, AFTER_DELAY, UNKNOWN_ONLY, or ALL")
+                        })
+                        put("auto_answer_delay_sec", JSONObject().apply {
+                            put("type", "integer")
+                            put("description", "Seconds to ring before Two auto-answers (2..30)")
+                        })
+                        put("screen_unknown_with_ai", JSONObject().apply {
+                            put("type", "boolean")
+                            put("description", "Whether Two automatically screens unknown callers")
+                        })
+                        put("ignore_unknown_calls", JSONObject().apply {
+                            put("type", "boolean")
+                            put("description", "If true, Two will NOT answer or react to unknown callers at all")
+                        })
+                        put("auto_cut_spam", JSONObject().apply {
+                            put("type", "boolean")
+                            put("description", "If true, immediately reject/disconnect calls detected as spam")
+                        })
+                        put("add_special_number", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "Phone number or contact name to save as a Special (VIP) number that Two will NEVER auto-answer")
+                        })
+                        put("remove_special_number", JSONObject().apply {
+                            put("type", "string")
+                            put("description", "Phone number or contact name to remove from Special (VIP) numbers")
+                        })
+                    })
                 }
             ),
             ToolDefinition(

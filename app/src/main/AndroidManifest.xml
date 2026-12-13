@@ -19,6 +19,8 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
@@ -50,6 +52,15 @@
         <intent>
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="smsto" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
 
@@ -107,6 +118,12 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- Foreground Call AI Microphone Service -->
+        <service
+            android:name="com.Two.assistant.call.CallAiForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
         <!-- Foreground Forge DataSync Service -->
         <service
             android:name="com.Two.assistant.forge.ForgeBuildService"
@@ -160,6 +177,55 @@
                 <action android:name="android.telecom.CallScreeningService" />
             </intent-filter>
         </service>
+
+        <!-- Full Default Dialer InCallService (RoleManager.ROLE_DIALER) -->
+        <service
+            android:name="com.Two.assistant.call.TwoInCallService"
+            android:exported="true"
+            android:label="Two AI Call Engine"
+            android:permission="android.permission.BIND_INCALL_SERVICE">
+            <meta-data
+                android:name="android.telecom.IN_CALL_SERVICE_UI"
+                android:value="true" />
+            <meta-data
+                android:name="android.telecom.IN_CALL_SERVICE_RINGING"
+                android:value="true" />
+            <intent-filter>
+                <action android:name="android.telecom.InCallService" />
+            </intent-filter>
+        </service>
+
+        <!-- Live Custom In-Call UI -->
+        <activity
+            android:name="com.Two.assistant.ui.screens.call.LiveCallActivity"
+            android:exported="false"
+            android:label="Two AI Call"
+            android:launchMode="singleTop"
+            android:showOnLockScreen="true"
+            android:theme="@style/Theme.MyApplication" />
+
+        <!-- Dialer Activity required for ROLE_DIALER -->
+        <activity
+            android:name="com.Two.assistant.ui.screens.call.TwoDialerActivity"
+            android:exported="true"
+            android:label="Two Dialer"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.MyApplication">
+            <intent-filter>
+                <action android:name="android.intent.action.DIAL" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.DIAL" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tel" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.CALL_BUTTON" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <!-- Notification action receiver for Call Assistant summaries -->
         <receiver

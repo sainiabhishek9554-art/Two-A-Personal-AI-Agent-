@@ -44,7 +44,17 @@ data class CallAssistantSettings(
     val spamRulesJson: String = CallAssistantConfig.DEFAULT_SPAM_PREFIX_RULES_JSON,
     val allowList: List<String> = emptyList(),
     val blockList: List<String> = emptyList(),
-    val remotePlaySafeFlag: Boolean = false
+    val remotePlaySafeFlag: Boolean = false,
+    val autoAnswerMode: String = "BUSY_MODE",
+    val autoAnswerDelaySeconds: Int = NovaPreferences.DEFAULT_CALL_AUTO_ANSWER_DELAY,
+    val ownerBusyActive: Boolean = false,
+    val ownerBusyStatus: String = NovaPreferences.DEFAULT_CALL_BUSY_STATUS,
+    val speakerAiEnabled: Boolean = true,
+    val screenUnknownWithAi: Boolean = true,
+    val bridgeWsUrl: String = "",
+    val specialNumbers: List<String> = emptyList(),
+    val ignoreUnknownCalls: Boolean = false,
+    val autoCutSpam: Boolean = true
 )
 
 /**
@@ -101,7 +111,17 @@ object CallAssistantConfig {
                 spamRulesJson = prefs[NovaPreferences.KEY_CALL_SPAM_RULES_JSON] ?: DEFAULT_SPAM_PREFIX_RULES_JSON,
                 allowList = parseStringList(prefs[NovaPreferences.KEY_CALL_ALLOW_LIST_JSON]),
                 blockList = parseStringList(prefs[NovaPreferences.KEY_CALL_BLOCK_LIST_JSON]),
-                remotePlaySafeFlag = prefs[NovaPreferences.KEY_CALL_REMOTE_PLAY_SAFE] ?: false
+                remotePlaySafeFlag = prefs[NovaPreferences.KEY_CALL_REMOTE_PLAY_SAFE] ?: false,
+                autoAnswerMode = prefs[NovaPreferences.KEY_CALL_AUTO_ANSWER_MODE] ?: "BUSY_MODE",
+                autoAnswerDelaySeconds = (prefs[NovaPreferences.KEY_CALL_AUTO_ANSWER_DELAY_SEC] ?: NovaPreferences.DEFAULT_CALL_AUTO_ANSWER_DELAY).coerceIn(2, 30),
+                ownerBusyActive = prefs[NovaPreferences.KEY_CALL_OWNER_BUSY_ACTIVE] ?: false,
+                ownerBusyStatus = (prefs[NovaPreferences.KEY_CALL_OWNER_BUSY_STATUS] ?: NovaPreferences.DEFAULT_CALL_BUSY_STATUS).ifBlank { NovaPreferences.DEFAULT_CALL_BUSY_STATUS },
+                speakerAiEnabled = prefs[NovaPreferences.KEY_CALL_SPEAKER_AI_ENABLED] ?: true,
+                screenUnknownWithAi = prefs[NovaPreferences.KEY_CALL_SCREEN_UNKNOWN_WITH_AI] ?: true,
+                bridgeWsUrl = prefs[NovaPreferences.KEY_CALL_BRIDGE_WS_URL] ?: "",
+                specialNumbers = parseStringList(prefs[NovaPreferences.KEY_CALL_SPECIAL_NUMBERS_JSON]),
+                ignoreUnknownCalls = prefs[NovaPreferences.KEY_CALL_IGNORE_UNKNOWN] ?: false,
+                autoCutSpam = prefs[NovaPreferences.KEY_CALL_AUTO_CUT_SPAM] ?: true
             )
             _cachedSettings.value = settings
             writeFastCache(context, settings)
@@ -129,7 +149,17 @@ object CallAssistantConfig {
             spamRulesJson = prefs[NovaPreferences.KEY_CALL_SPAM_RULES_JSON] ?: DEFAULT_SPAM_PREFIX_RULES_JSON,
             allowList = parseStringList(prefs[NovaPreferences.KEY_CALL_ALLOW_LIST_JSON]),
             blockList = parseStringList(prefs[NovaPreferences.KEY_CALL_BLOCK_LIST_JSON]),
-            remotePlaySafeFlag = prefs[NovaPreferences.KEY_CALL_REMOTE_PLAY_SAFE] ?: false
+            remotePlaySafeFlag = prefs[NovaPreferences.KEY_CALL_REMOTE_PLAY_SAFE] ?: false,
+            autoAnswerMode = prefs[NovaPreferences.KEY_CALL_AUTO_ANSWER_MODE] ?: "BUSY_MODE",
+            autoAnswerDelaySeconds = (prefs[NovaPreferences.KEY_CALL_AUTO_ANSWER_DELAY_SEC] ?: NovaPreferences.DEFAULT_CALL_AUTO_ANSWER_DELAY).coerceIn(2, 30),
+            ownerBusyActive = prefs[NovaPreferences.KEY_CALL_OWNER_BUSY_ACTIVE] ?: false,
+            ownerBusyStatus = (prefs[NovaPreferences.KEY_CALL_OWNER_BUSY_STATUS] ?: NovaPreferences.DEFAULT_CALL_BUSY_STATUS).ifBlank { NovaPreferences.DEFAULT_CALL_BUSY_STATUS },
+            speakerAiEnabled = prefs[NovaPreferences.KEY_CALL_SPEAKER_AI_ENABLED] ?: true,
+            screenUnknownWithAi = prefs[NovaPreferences.KEY_CALL_SCREEN_UNKNOWN_WITH_AI] ?: true,
+            bridgeWsUrl = prefs[NovaPreferences.KEY_CALL_BRIDGE_WS_URL] ?: "",
+            specialNumbers = parseStringList(prefs[NovaPreferences.KEY_CALL_SPECIAL_NUMBERS_JSON]),
+            ignoreUnknownCalls = prefs[NovaPreferences.KEY_CALL_IGNORE_UNKNOWN] ?: false,
+            autoCutSpam = prefs[NovaPreferences.KEY_CALL_AUTO_CUT_SPAM] ?: true
         )
         _cachedSettings.value = settings
         writeFastCache(context, settings)
@@ -160,7 +190,17 @@ object CallAssistantConfig {
             spamRulesJson = sp.getString("spam_rules_json", DEFAULT_SPAM_PREFIX_RULES_JSON) ?: DEFAULT_SPAM_PREFIX_RULES_JSON,
             allowList = parseStringList(sp.getString("allow_list_json", "[]")),
             blockList = parseStringList(sp.getString("block_list_json", "[]")),
-            remotePlaySafeFlag = sp.getBoolean("remote_play_safe", false)
+            remotePlaySafeFlag = sp.getBoolean("remote_play_safe", false),
+            autoAnswerMode = sp.getString("auto_answer_mode", "BUSY_MODE") ?: "BUSY_MODE",
+            autoAnswerDelaySeconds = sp.getInt("auto_answer_delay_sec", NovaPreferences.DEFAULT_CALL_AUTO_ANSWER_DELAY),
+            ownerBusyActive = sp.getBoolean("owner_busy_active", false),
+            ownerBusyStatus = sp.getString("owner_busy_status", NovaPreferences.DEFAULT_CALL_BUSY_STATUS) ?: NovaPreferences.DEFAULT_CALL_BUSY_STATUS,
+            speakerAiEnabled = sp.getBoolean("speaker_ai_enabled", true),
+            screenUnknownWithAi = sp.getBoolean("screen_unknown_with_ai", true),
+            bridgeWsUrl = sp.getString("bridge_ws_url", "") ?: "",
+            specialNumbers = parseStringList(sp.getString("special_numbers_json", "[]")),
+            ignoreUnknownCalls = sp.getBoolean("ignore_unknown_calls", false),
+            autoCutSpam = sp.getBoolean("auto_cut_spam", true)
         )
         _cachedSettings.value = snapshot
         _bridgeSpamNumbers.value = parseStringList(sp.getString(KEY_BRIDGE_SPAM_JSON, "[]")).toSet()
@@ -221,6 +261,32 @@ object CallAssistantConfig {
         getSettings(context)
     }
 
+    suspend fun addSpecialNumber(context: Context, number: String) {
+        val clean = number.trim()
+        val key = normalizeNumberKey(clean)
+        if (clean.isBlank() || key.isBlank()) return
+        val cur = getSettings(context)
+        val nextSpecial = (cur.specialNumbers + clean).distinctBy { normalizeNumberKey(it) }
+        val nextBlock = cur.blockList.filterNot { normalizeNumberKey(it) == key }
+        NovaPreferences.set(context, NovaPreferences.KEY_CALL_SPECIAL_NUMBERS_JSON, serializeStringList(nextSpecial))
+        NovaPreferences.set(context, NovaPreferences.KEY_CALL_BLOCK_LIST_JSON, serializeStringList(nextBlock))
+        markBridgeSpamFast(context, clean, isSpam = false)
+        getSettings(context)
+    }
+
+    suspend fun removeSpecialNumber(context: Context, number: String) {
+        val cur = getSettings(context)
+        val next = cur.specialNumbers.filterNot { normalizeNumberKey(it) == normalizeNumberKey(number) }
+        NovaPreferences.set(context, NovaPreferences.KEY_CALL_SPECIAL_NUMBERS_JSON, serializeStringList(next))
+        getSettings(context)
+    }
+
+    fun isSpecialNumber(number: String, specialNumbers: List<String>): Boolean {
+        val key = normalizeNumberKey(number)
+        if (key.isBlank()) return false
+        return specialNumbers.any { normalizeNumberKey(it) == key }
+    }
+
     suspend fun applyRemoteConfig(context: Context, remoteValues: Map<String, Any?>) {
         (remoteValues[CallRemoteConfigKeys.BRIDGE_NUMBER] as? String)?.let {
             NovaPreferences.set(context, NovaPreferences.KEY_CALL_BRIDGE_NUMBER, it.trim())
@@ -239,7 +305,7 @@ object CallAssistantConfig {
     }
 
     fun normalizeNumberKey(raw: String): String {
-        val digitsOnly = raw.filter { it.isDigit() || it == '+' }
+        val digitsOnly = raw.filter { it.isDigit() }
         return if (digitsOnly.length > 10) digitsOnly.takeLast(10) else digitsOnly
     }
 
@@ -263,6 +329,16 @@ object CallAssistantConfig {
             .putString("allow_list_json", serializeStringList(s.allowList))
             .putString("block_list_json", serializeStringList(s.blockList))
             .putBoolean("remote_play_safe", s.remotePlaySafeFlag)
+            .putString("auto_answer_mode", s.autoAnswerMode)
+            .putInt("auto_answer_delay_sec", s.autoAnswerDelaySeconds)
+            .putBoolean("owner_busy_active", s.ownerBusyActive)
+            .putString("owner_busy_status", s.ownerBusyStatus)
+            .putBoolean("speaker_ai_enabled", s.speakerAiEnabled)
+            .putBoolean("screen_unknown_with_ai", s.screenUnknownWithAi)
+            .putString("bridge_ws_url", s.bridgeWsUrl)
+            .putString("special_numbers_json", serializeStringList(s.specialNumbers))
+            .putBoolean("ignore_unknown_calls", s.ignoreUnknownCalls)
+            .putBoolean("auto_cut_spam", s.autoCutSpam)
             .apply()
     }
 

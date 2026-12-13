@@ -29,6 +29,7 @@ data class SpamEvaluationInput(
 )
 
 data class SpamClassifierConfig(
+    val specialNumbers: List<String> = emptyList(),
     val allowList: List<String> = emptyList(),
     val blockList: List<String> = emptyList(),
     val bridgeSpamNumbers: Set<String> = emptySet(),
@@ -44,6 +45,7 @@ data class SpamClassifierConfig(
             bridgeSpamNumbers: Set<String> = emptySet()
         ): SpamClassifierConfig {
             return SpamClassifierConfig(
+                specialNumbers = settings.specialNumbers,
                 allowList = settings.allowList,
                 blockList = settings.blockList,
                 bridgeSpamNumbers = bridgeSpamNumbers,
@@ -118,6 +120,19 @@ object SpamClassifier {
         val normalized = normalizeDigits(input.rawNumber)
         val matchKey = numberMatchKey(normalized)
         val isHidden = input.isHiddenOrPrivate || normalized.isBlank()
+
+        // 0. Special Numbers (VIP) ALWAYS win — Two never blocks or auto-picks them
+        if (!isHidden && matchKey.isNotEmpty()) {
+            val isSpecial = config.specialNumbers.any { numberMatchKey(it) == matchKey }
+            if (isSpecial) {
+                return SpamVerdict(
+                    decision = SpamDecision.ALLOW,
+                    score = 0,
+                    reason = "Number is in Special Numbers (VIP — rings directly)",
+                    matchedRules = listOf("special_number")
+                )
+            }
+        }
 
         // 1. User Allow List ALWAYS wins (unless hidden number)
         if (!isHidden && matchKey.isNotEmpty()) {

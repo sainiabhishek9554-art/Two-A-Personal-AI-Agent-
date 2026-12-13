@@ -74,7 +74,8 @@ class TwoCallScreeningService : CallScreeningService() {
             config = classifierConfig
         )
 
-        val response = if (verdict.decision == SpamDecision.REJECT) {
+        val shouldCutSpam = verdict.decision == SpamDecision.REJECT && settings.autoCutSpam
+        val response = if (shouldCutSpam) {
             CallResponse.Builder()
                 .setDisallowCall(true)
                 .setRejectCall(true)
@@ -91,15 +92,36 @@ class TwoCallScreeningService : CallScreeningService() {
         // Return screening decision to Telecom within milliseconds
         respondToCall(callDetails, response)
 
+        if (shouldCutSpam) {
+            TwoCallStateManager.recordScreenerBlockedNumber(rawNumber)
+        } else {
+            val isSpecial = !isPrivateOrRestricted && CallAssistantConfig.isSpecialNumber(rawNumber, settings.specialNumbers)
+            if (!isPrivateOrRestricted && !isSpecial && !settings.ignoreUnknownCalls) {
+                TwoCallStateManager.recordScreeningHint(rawNumber, verdict)
+            }
+            if (!isPrivateOrRestricted) {
+                TwoCallStateManager.recordLastScreenedIncomingNumber(rawNumber)
+            }
+        }
+
         // Persist decision asynchronously in our encrypted Room history
         serviceScope.launch {
             runCatching {
+                val effectiveDecision = if (shouldCutSpam) SpamDecision.REJECT else SpamDecision.ALLOW
+                val effectiveReason = when {
+                    shouldCutSpam -> verdict.reason
+                    verdict.decision == SpamDecision.REJECT && !settings.autoCutSpam ->
+                        "Spam detected (${verdict.reason}) — Auto-cut disabled"
+                    settings.ignoreUnknownCalls ->
+                        "Unknown caller ignored (No-React mode ON)"
+                    else -> verdict.reason
+                }
                 CallMemoryRepository.getInstance(applicationContext).logScreenedCall(
                     number = if (isPrivateOrRestricted) "Private / Hidden" else rawNumber,
                     contactName = null,
-                    decision = verdict.decision,
+                    decision = effectiveDecision,
                     score = verdict.score,
-                    reason = verdict.reason
+                    reason = effectiveReason
                 )
             }.onFailure { err ->
                 Log.w(TAG, "Failed to log screened call: ${err.message}")

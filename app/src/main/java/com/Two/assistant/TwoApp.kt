@@ -29,11 +29,18 @@ import com.Two.assistant.autoreply.AutoReplyEngine
 import com.Two.assistant.call.BridgeRegistry
 import com.Two.assistant.call.CallAssistantConfig
 import com.Two.assistant.call.CallMemoryRepository
+import com.Two.assistant.call.CallMission
 import com.Two.assistant.call.CallNotificationHelper
+import com.Two.assistant.call.HybridBridgeClient
+import com.Two.assistant.call.OnDeviceCallVoiceEngine
 import com.Two.assistant.call.OutboundAiCallRequest
 import com.Two.assistant.call.RoomCallEventSink
+import com.Two.assistant.call.StubBridgeClient
+import com.Two.assistant.call.TelecomFallbackCallMonitor
+import com.Two.assistant.call.TwoCallStateManager
 import com.Two.assistant.data.KeyVault
 import com.Two.assistant.data.NovaPreferences
+import com.Two.assistant.engine.ChatRepository
 import com.Two.assistant.forge.ForgeController
 import com.Two.assistant.media.AttachmentStore
 import com.Two.assistant.media.PhotoToSketchEngine
@@ -45,9 +52,13 @@ import com.Two.assistant.task.TaskState
 import com.Two.assistant.ui.fx.OrbStyle
 import com.Two.assistant.vision.FaceProfileStore
 import com.Two.assistant.vision.VisionStateManager
+import com.Two.assistant.voice.VoiceSessionManager
 import com.Two.assistant.web.WebTools
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -57,13 +68,22 @@ import java.util.Locale
 import java.util.UUID
 
 class TwoApp : Application() {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
         try {
             KeyVault.init(this)
             FaceProfileStore.ensureLoaded(this)
             BridgeRegistry.eventSink = RoomCallEventSink(this)
+            val hybridBridge = HybridBridgeClient(this)
+            BridgeRegistry.client = hybridBridge
+            TwoCallStateManager.aiController = OnDeviceCallVoiceEngine
             CallNotificationHelper.ensureChannels(this)
+            TelecomFallbackCallMonitor.ensureRegistered(this)
+            appScope.launch {
+                runCatching { hybridBridge.connectIfConfigured() }
+            }
         } catch (e: Throwable) {
             android.util.Log.e("TwoApp", "KeyVault/FaceProfile/CallAssistant initialization error", e)
         }
@@ -157,40 +177,17 @@ class TwoApp : Application() {
             "call_contact" -> {
                 val explicitNumber = args.optString("phone_number", "").trim()
                 val contactName = args.optString("name", "").trim()
-                if (explicitNumber.isNotBlank()) {
-                    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$explicitNumber")).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                    }
-                    startActivity(intent)
-                    ToolExecutionResult(
-                        status = "done_verified",
-                        detail = "Dialing ${contactName.ifBlank { explicitNumber }} at $explicitNumber."
-                    )
-                } else {
-                    when (val res = ContactResolverV2.resolve(this@TwoApp, contactName)) {
-                        is ContactResolverV2.ResolutionResult.SingleMatch -> {
-                            val num = res.contact.phoneNumber
-                            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$num")).apply {
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                            }
-                            startActivity(intent)
-                            ToolExecutionResult(
-                                status = "done_verified",
-                                detail = "Calling ${res.contact.displayName} at $num."
-                            )
-                        }
-                        is ContactResolverV2.ResolutionResult.Ambiguous -> {
-                            ToolExecutionResult(
-                                status = "needs_choice",
-                                detail = "Several contacts match '$contactName'. Please pick one:",
-                                options = res.options
-                            )
-                        }
-                        is ContactResolverV2.ResolutionResult.NoneFound -> {
-                            ToolExecutionResult(status = "error", detail = res.reason)
-                        }
-                    }
-                }
+                val mission = args.optString("mission", "").trim()
+                val rawMode = args.optString("mode", if (mission.isNotBlank()) "AI" else "NORMAL").trim()
+                val confirmed = args.optBoolean("confirmed", false)
+                executeUnifiedOutboundCall(
+                    contactQuery = explicitNumber.ifBlank { contactName },
+                    explicitContactLabel = contactName.takeIf { it.isNotBlank() },
+                    mission = mission,
+                    rawMode = rawMode,
+                    maxTurns = 8,
+                    confirmed = confirmed
+                )
             }
             "message_contact" -> {
                 val contactName = args.optString("name", "")
@@ -722,105 +719,97 @@ class TwoApp : Application() {
             }
             "place_call" -> {
                 val contactQuery = args.optString("contact", "").trim()
-                val mode = args.optString("mode", "NORMAL").trim().uppercase(Locale.ROOT).let {
-                    if (it == "AI") "AI" else "NORMAL"
-                }
                 val mission = args.optString("mission", "").trim()
+                val rawMode = args.optString("mode", if (mission.isNotBlank()) "AI" else "NORMAL").trim()
+                val maxTurns = args.optInt("max_turns", 8).coerceIn(2, 16)
                 val confirmed = args.optBoolean("confirmed", false)
+                executeUnifiedOutboundCall(
+                    contactQuery = contactQuery,
+                    explicitContactLabel = null,
+                    mission = mission,
+                    rawMode = rawMode,
+                    maxTurns = maxTurns,
+                    confirmed = confirmed
+                )
+            }
+            "configure_call_assistant" -> {
+                val busyActiveArg = if (args.has("busy_active")) args.optBoolean("busy_active") else null
+                val autoMode = args.optString("auto_answer_mode", "").trim().uppercase(Locale.ROOT)
+                val screenUnknownArg = if (args.has("screen_unknown_with_ai")) args.optBoolean("screen_unknown_with_ai") else null
+                val ignoreUnknownArg = if (args.has("ignore_unknown_calls")) args.optBoolean("ignore_unknown_calls") else null
+                val autoCutSpamArg = if (args.has("auto_cut_spam")) args.optBoolean("auto_cut_spam") else null
+                val addSpecialArg = args.optString("add_special_number", "").trim()
+                val removeSpecialArg = args.optString("remove_special_number", "").trim()
 
-                when (val resolved = ContactResolverV2.resolveForCall(this@TwoApp, contactQuery)) {
-                    is ContactResolverV2.ResolutionResult.NoneFound -> {
-                        ToolExecutionResult(status = "error", detail = resolved.reason)
-                    }
-                    is ContactResolverV2.ResolutionResult.Ambiguous -> {
-                        val choiceText = resolved.options.joinToString(" ya ")
-                        ToolExecutionResult(
-                            status = "needs_choice",
-                            detail = "Multiple contacts match '$contactQuery'. Ask user: $choiceText?",
-                            options = resolved.options
-                        )
-                    }
-                    is ContactResolverV2.ResolutionResult.SingleMatch -> {
-                        val targetName = resolved.contact.displayName
-                        val targetNumber = resolved.contact.phoneNumber
-                        val settings = CallAssistantConfig.getSettings(this@TwoApp)
-                        val repo = CallMemoryRepository.getInstance(this@TwoApp)
+                if (args.has("master_enabled")) {
+                    NovaPreferences.set(this@TwoApp, NovaPreferences.KEY_CALL_ASSISTANT_ENABLED, args.optBoolean("master_enabled"))
+                } else if (busyActiveArg == true || (autoMode.isNotBlank() && autoMode != "OFF") || screenUnknownArg == true || autoCutSpamArg == true) {
+                    NovaPreferences.set(this@TwoApp, NovaPreferences.KEY_CALL_ASSISTANT_ENABLED, true)
+                }
 
-                        if (mode == "AI") {
-                            if (settings.confirmBeforeAiCalls && !confirmed) {
-                                val readbackMission = mission.ifBlank { "General check-in on behalf of ${settings.bossName}" }
-                                ToolExecutionResult(
-                                    status = "needs_confirmation",
-                                    detail = "Ask the user for confirmation before calling: '$targetName ko AI call karun? Mission: $readbackMission'. After user confirms, call place_call again with confirmed=true.",
-                                    options = listOf("Yes, call $targetName", "Cancel")
-                                )
-                            } else {
-                                val sessionId = "out_${UUID.randomUUID().toString().take(10)}"
-                                val request = OutboundAiCallRequest(
-                                    sessionId = sessionId,
-                                    targetNumber = targetNumber,
-                                    contactName = targetName,
-                                    mission = mission.ifBlank { "Speak on behalf of ${settings.bossName}" },
-                                    bossName = settings.bossName,
-                                    introLine = settings.introLine,
-                                    language = settings.language,
-                                    bridgeNumber = settings.bridgeNumber
-                                )
-                                val ack = BridgeRegistry.client.startOutbound(request)
-                                repo.logOutboundCall(
-                                    sessionId = ack.sessionId,
-                                    number = targetNumber,
-                                    contactName = targetName,
-                                    mode = "AI",
-                                    mission = request.mission,
-                                    bridgeMessage = ack.message
-                                )
-                                ToolExecutionResult(
-                                    status = if (ack.accepted) "done_verified" else "pending_bridge",
-                                    detail = ack.message
-                                )
-                            }
-                        } else {
-                            val sessionId = "out_${UUID.randomUUID().toString().take(10)}"
-                            val hasCallPhone = ContextCompat.checkSelfPermission(
-                                this@TwoApp,
-                                Manifest.permission.CALL_PHONE
-                            ) == PackageManager.PERMISSION_GRANTED
-                            val telUri = Uri.fromParts("tel", targetNumber, null)
-                            var usedTelecom = false
-                            if (hasCallPhone) {
-                                val telecom = getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
-                                if (telecom != null) {
-                                    usedTelecom = runCatching {
-                                        telecom.placeCall(telUri, Bundle())
-                                        true
-                                    }.getOrDefault(false)
-                                }
-                            }
-                            if (!usedTelecom) {
-                                val dialIntent = Intent(Intent.ACTION_DIAL, telUri).apply {
-                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                }
-                                startActivity(dialIntent)
-                            }
-                            repo.logOutboundCall(
-                                sessionId = sessionId,
-                                number = targetNumber,
-                                contactName = targetName,
-                                mode = "NORMAL",
-                                mission = mission.takeIf { it.isNotBlank() }
-                            )
-                            ToolExecutionResult(
-                                status = "done_verified",
-                                detail = if (usedTelecom) {
-                                    "Placing normal call to $targetName ($targetNumber) via TelecomManager."
-                                } else {
-                                    "Opened dialer to call $targetName ($targetNumber)."
-                                }
-                            )
-                        }
+                if (busyActiveArg != null) {
+                    NovaPreferences.set(this@TwoApp, NovaPreferences.KEY_CALL_OWNER_BUSY_ACTIVE, busyActiveArg)
+                }
+                val busyStatus = args.optString("busy_status", "").trim()
+                if (busyStatus.isNotBlank()) {
+                    NovaPreferences.set(this@TwoApp, NovaPreferences.KEY_CALL_OWNER_BUSY_STATUS, busyStatus)
+                }
+                if (autoMode.isNotBlank()) {
+                    NovaPreferences.set(this@TwoApp, NovaPreferences.KEY_CALL_AUTO_ANSWER_MODE, autoMode)
+                }
+                if (args.has("auto_answer_delay_sec")) {
+                    NovaPreferences.set(
+                        this@TwoApp,
+                        NovaPreferences.KEY_CALL_AUTO_ANSWER_DELAY_SEC,
+                        args.optInt("auto_answer_delay_sec", 12).coerceIn(2, 30)
+                    )
+                }
+                if (ignoreUnknownArg != null) {
+                    NovaPreferences.set(this@TwoApp, NovaPreferences.KEY_CALL_IGNORE_UNKNOWN, ignoreUnknownArg)
+                    if (ignoreUnknownArg) {
+                        NovaPreferences.set(this@TwoApp, NovaPreferences.KEY_CALL_SCREEN_UNKNOWN_WITH_AI, false)
+                    }
+                } else if (screenUnknownArg != null) {
+                    NovaPreferences.set(this@TwoApp, NovaPreferences.KEY_CALL_SCREEN_UNKNOWN_WITH_AI, screenUnknownArg)
+                    if (screenUnknownArg) {
+                        NovaPreferences.set(this@TwoApp, NovaPreferences.KEY_CALL_IGNORE_UNKNOWN, false)
                     }
                 }
+                if (autoCutSpamArg != null) {
+                    NovaPreferences.set(this@TwoApp, NovaPreferences.KEY_CALL_AUTO_CUT_SPAM, autoCutSpamArg)
+                }
+                if (addSpecialArg.isNotBlank()) {
+                    val numberToAdd = ContactResolverV2.extractDictatedDigits(addSpecialArg)
+                        ?: (ContactResolverV2.resolveForCall(this@TwoApp, addSpecialArg) as? ContactResolverV2.ResolutionResult.SingleMatch)?.contact?.phoneNumber
+                        ?: addSpecialArg
+                    CallAssistantConfig.addSpecialNumber(this@TwoApp, numberToAdd)
+                }
+                if (removeSpecialArg.isNotBlank()) {
+                    val numberToRemove = ContactResolverV2.extractDictatedDigits(removeSpecialArg)
+                        ?: (ContactResolverV2.resolveForCall(this@TwoApp, removeSpecialArg) as? ContactResolverV2.ResolutionResult.SingleMatch)?.contact?.phoneNumber
+                        ?: removeSpecialArg
+                    CallAssistantConfig.removeSpecialNumber(this@TwoApp, numberToRemove)
+                }
+
+                TelecomFallbackCallMonitor.ensureRegistered(this@TwoApp)
+                val updated = CallAssistantConfig.getSettings(this@TwoApp)
+                if (updated.bridgeWsUrl.isNotBlank()) {
+                    runCatching { BridgeRegistry.client.syncSettings(updated) }
+                }
+                ToolExecutionResult(
+                    status = "done_verified",
+                    detail = JSONObject().apply {
+                        put("master_enabled", updated.masterEnabled)
+                        put("busy_active", updated.ownerBusyActive)
+                        put("busy_status", updated.ownerBusyStatus)
+                        put("auto_answer_mode", updated.autoAnswerMode)
+                        put("auto_answer_delay_sec", updated.autoAnswerDelaySeconds)
+                        put("screen_unknown_with_ai", updated.screenUnknownWithAi)
+                        put("ignore_unknown_calls", updated.ignoreUnknownCalls)
+                        put("auto_cut_spam", updated.autoCutSpam)
+                        put("special_numbers", JSONArray(updated.specialNumbers))
+                    }.toString()
+                )
             }
             "execute_social_media_task" -> {
                 val platform = args.optString("platform", "instagram")
@@ -936,5 +925,246 @@ class TwoApp : Application() {
         if (amPm == "am" && hour == 12) hour = 0
         if (hour !in 0..23 || minute !in 0..59) return null
         return hour to minute
+    }
+
+    internal fun extractImplicitCallMission(utterance: String): String? {
+        val clean = utterance.trim()
+        if (clean.isBlank()) return null
+        val triggerRegex = Regex(
+            pattern = """(?:\baur\b|\band\b|\bkarke\b|\bkar\s*ke\b|\bto\b|\bse\b)?\s*\b(poocho|puchho|pucho|poochho|pooch\s*lo|puch\s*lo|pooch\s*lena|puch\s*lena|batao|bata\s*do|bolo|bol\s*do|bolna|keh\s*do|kehna|ask|tell)\b\s*(?:ki|ke|that|:)?\s*(.+)""",
+            option = RegexOption.IGNORE_CASE
+        )
+        val match = triggerRegex.find(clean) ?: return null
+        val extracted = match.groupValues[2].trim().trimEnd('.', '?', '!')
+        return extracted.takeIf { it.length >= 4 }
+    }
+
+    private suspend fun executeUnifiedOutboundCall(
+        contactQuery: String,
+        explicitContactLabel: String?,
+        mission: String,
+        rawMode: String,
+        maxTurns: Int,
+        confirmed: Boolean
+    ): ToolExecutionResult {
+        var resolvedMission = mission.trim()
+        if (resolvedMission.isBlank()) {
+            val hint = VoiceSessionManager.getRecentUserSpeechHint()
+                ?: ChatRepository.getRecentUserMessage()
+            if (!hint.isNullOrBlank()) {
+                extractImplicitCallMission(hint)?.let { extracted ->
+                    resolvedMission = extracted
+                }
+            }
+        }
+        val mode = if (rawMode.uppercase(Locale.ROOT) == "AI" || resolvedMission.isNotBlank()) "AI" else "NORMAL"
+        val isDigits = ContactResolverV2.extractDictatedDigits(contactQuery) != null
+        val hasContactsPerm = ContextCompat.checkSelfPermission(
+            this@TwoApp,
+            Manifest.permission.READ_CONTACTS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!isDigits && !hasContactsPerm) {
+            return ToolExecutionResult(
+                status = "needs_permission",
+                detail = "READ_CONTACTS permission is required to search contacts for '$contactQuery'. Grant Contacts in Call Assistant -> Setup or provide the phone number directly."
+            )
+        }
+
+        val resolved = if (isDigits && !explicitContactLabel.isNullOrBlank()) {
+            val num = ContactResolverV2.extractDictatedDigits(contactQuery)!!
+            ContactResolverV2.ResolutionResult.SingleMatch(
+                com.Two.assistant.action.ResolvedContact("explicit", explicitContactLabel, num, contactQuery, 100.0)
+            )
+        } else {
+            ContactResolverV2.resolveForCall(this@TwoApp, contactQuery)
+        }
+
+        return when (resolved) {
+            is ContactResolverV2.ResolutionResult.NoneFound -> {
+                ToolExecutionResult(status = "error", detail = resolved.reason)
+            }
+            is ContactResolverV2.ResolutionResult.Ambiguous -> {
+                val choiceText = resolved.options.joinToString(" ya ")
+                ToolExecutionResult(
+                    status = "needs_choice",
+                    detail = "Multiple contacts match '$contactQuery'. Ask user: $choiceText?",
+                    options = resolved.options
+                )
+            }
+            is ContactResolverV2.ResolutionResult.SingleMatch -> {
+                val targetName = resolved.contact.displayName
+                val targetNumber = resolved.contact.phoneNumber
+                val settings = CallAssistantConfig.getSettings(this@TwoApp)
+                val repo = CallMemoryRepository.getInstance(this@TwoApp)
+
+                if (mode == "AI") {
+                    if (settings.confirmBeforeAiCalls && !confirmed) {
+                        val readbackMission = resolvedMission.ifBlank { "General check-in on behalf of ${settings.bossName}" }
+                        return ToolExecutionResult(
+                            status = "needs_confirmation",
+                            detail = "Ask the user for confirmation before calling: '$targetName ko AI call karun? Mission: $readbackMission'. After user confirms, call place_call again with confirmed=true.",
+                            options = listOf("Yes, call $targetName", "Cancel")
+                        )
+                    }
+
+                    val sessionId = "out_${UUID.randomUUID().toString().take(10)}"
+                    val effectiveMission = resolvedMission.ifBlank { "Speak politely on behalf of ${settings.bossName}" }
+                    val useRemoteBridge = BridgeRegistry.client !is StubBridgeClient && settings.bridgeWsUrl.isNotBlank()
+
+                    if (useRemoteBridge) {
+                        val request = OutboundAiCallRequest(
+                            sessionId = sessionId,
+                            targetNumber = targetNumber,
+                            contactName = targetName,
+                            mission = effectiveMission,
+                            bossName = settings.bossName,
+                            introLine = settings.introLine,
+                            language = settings.language,
+                            bridgeNumber = settings.bridgeNumber
+                        )
+                        val ack = BridgeRegistry.client.startOutbound(request)
+                        if (ack.accepted) {
+                            TwoCallStateManager.startBridgeLiveSession(this@TwoApp, request)
+                        }
+                        repo.logOutboundCall(
+                            sessionId = ack.sessionId,
+                            number = targetNumber,
+                            contactName = targetName,
+                            mode = "AI",
+                            mission = effectiveMission,
+                            bridgeMessage = ack.message
+                        )
+                        return ToolExecutionResult(
+                            status = if (ack.accepted) "done_verified" else "pending_bridge",
+                            detail = ack.message
+                        )
+                    }
+
+                    val callMission = CallMission(
+                        id = sessionId,
+                        targetNumber = targetNumber,
+                        contactName = targetName,
+                        missionPrompt = effectiveMission,
+                        bossName = settings.bossName,
+                        introLine = settings.introLine,
+                        language = settings.language,
+                        maxTurns = maxTurns
+                    )
+                    TwoCallStateManager.registerPendingMission(callMission)
+                    VoiceSessionManager.stopAndAwait(this@TwoApp)
+                    TwoCallStateManager.stopConflictingVoiceCapture(this@TwoApp)
+                    TelecomFallbackCallMonitor.ensureRegistered(this@TwoApp)
+
+                    val hasCallPhone = ContextCompat.checkSelfPermission(
+                        this@TwoApp,
+                        Manifest.permission.CALL_PHONE
+                    ) == PackageManager.PERMISSION_GRANTED
+                    val telUri = Uri.fromParts("tel", targetNumber, null)
+                    var placed = false
+                    if (hasCallPhone) {
+                        val telecom = getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+                        if (telecom != null) {
+                            placed = runCatching {
+                                telecom.placeCall(telUri, Bundle())
+                                true
+                            }.getOrDefault(false)
+                        }
+                        if (!placed) {
+                            placed = runCatching {
+                                startActivity(Intent(Intent.ACTION_CALL, telUri).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                })
+                                true
+                            }.getOrDefault(false)
+                        }
+                    }
+                    if (!placed) {
+                        startActivity(Intent(Intent.ACTION_DIAL, telUri).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        })
+                    }
+
+                    repo.logOutboundCall(
+                        sessionId = sessionId,
+                        number = targetNumber,
+                        contactName = targetName,
+                        mode = "AI",
+                        mission = effectiveMission,
+                        bridgeMessage = if (placed) {
+                            "On-device AI call placed to $targetName. Mission: $effectiveMission"
+                        } else {
+                            "Dialer opened for AI mission call to $targetName (grant CALL_PHONE for automatic dialing)."
+                        }
+                    )
+
+                    val detail = when {
+                        !placed -> "CALL_PHONE permission is needed for automatic dialing; opened dialer for $targetName."
+                        TwoCallStateManager.isInCallServiceAttached() ->
+                            "Calling $targetName ($targetNumber) with Two AI mission: \"$effectiveMission\". Once connected, Two will speak on Speakerphone AI mode."
+                        TelecomFallbackCallMonitor.isRegistered() ->
+                            "Calling $targetName ($targetNumber) via Fallback Call Monitor with Two AI mission: \"$effectiveMission\". Tap 'Start AI Speaking Now' on Live Call screen when $targetName picks up (or auto-starts in 6s)."
+                        else ->
+                            "Calling $targetName ($targetNumber), but Default Dialer role and READ_PHONE_STATE are both missing — grant them in Call Assistant -> Setup so Two can speak automatically."
+                    }
+
+                    ToolExecutionResult(
+                        status = if (placed) "done_verified" else "needs_permission",
+                        detail = detail
+                    )
+                } else {
+                    val sessionId = "out_${UUID.randomUUID().toString().take(10)}"
+                    val hasCallPhone = ContextCompat.checkSelfPermission(
+                        this@TwoApp,
+                        Manifest.permission.CALL_PHONE
+                    ) == PackageManager.PERMISSION_GRANTED
+                    val telUri = Uri.fromParts("tel", targetNumber, null)
+                    var usedTelecom = false
+                    if (hasCallPhone) {
+                        val telecom = getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+                        if (telecom != null) {
+                            usedTelecom = runCatching {
+                                telecom.placeCall(telUri, Bundle())
+                                true
+                            }.getOrDefault(false)
+                        }
+                    }
+                    if (!usedTelecom) {
+                        val dialIntent = Intent(Intent.ACTION_DIAL, telUri).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        }
+                        startActivity(dialIntent)
+                    }
+                    repo.logOutboundCall(
+                        sessionId = sessionId,
+                        number = targetNumber,
+                        contactName = targetName,
+                        mode = "NORMAL",
+                        mission = resolvedMission.takeIf { it.isNotBlank() }
+                    )
+                    ToolExecutionResult(
+                        status = "done_verified",
+                        detail = if (usedTelecom) {
+                            "Placing normal call to $targetName ($targetNumber)."
+                        } else {
+                            "Opened dialer to call $targetName ($targetNumber)."
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    companion object {
+        internal fun parseImplicitMissionFromUtterance(utterance: String): String? {
+            val clean = utterance.trim()
+            if (clean.isBlank()) return null
+            val triggerRegex = Regex(
+                pattern = """(?:\baur\b|\band\b|\bkarke\b|\bkar\s*ke\b|\bto\b|\bse\b)?\s*\b(poocho|puchho|pucho|poochho|pooch\s*lo|puch\s*lo|pooch\s*lena|puch\s*lena|batao|bata\s*do|bolo|bol\s*do|bolna|keh\s*do|kehna|ask|tell)\b\s*(?:ki|ke|that|:)?\s*(.+)""",
+                option = RegexOption.IGNORE_CASE
+            )
+            val match = triggerRegex.find(clean) ?: return null
+            val extracted = match.groupValues[2].trim().trimEnd('.', '?', '!')
+            return extracted.takeIf { it.length >= 4 }
+        }
     }
 }

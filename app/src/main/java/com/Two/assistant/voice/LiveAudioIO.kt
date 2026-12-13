@@ -121,13 +121,17 @@ class LiveAudioIO(
     private fun restoreAudioRoutingAndFocus() {
         val am = audioManager ?: return
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                am.clearCommunicationDevice()
-            } else {
-                @Suppress("DEPRECATION")
-                am.isSpeakerphoneOn = previousSpeakerOn
+            val callOngoing = com.Two.assistant.call.TwoCallStateManager.hasOngoingCall() ||
+                am.mode == AudioManager.MODE_IN_CALL
+            if (!callOngoing) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    am.clearCommunicationDevice()
+                } else {
+                    @Suppress("DEPRECATION")
+                    am.isSpeakerphoneOn = previousSpeakerOn
+                }
+                am.mode = previousAudioMode
             }
-            am.mode = previousAudioMode
             audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
             audioFocusRequest = null
         } catch (_: Exception) {}

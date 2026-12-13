@@ -36,8 +36,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.Two.assistant.ui.theme.LocalNovaColors
+import com.Two.assistant.ui.theme.LocalNovaReducedMotion
 import com.Two.assistant.voice.VoiceState
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
 
 enum class OrbStyle(val displayName: String, val description: String) {
@@ -61,25 +63,41 @@ fun TwoOrb(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalNovaColors.current
+    val reducedMotion = LocalNovaReducedMotion.current
 
     var dragAngleX by remember { mutableFloatStateOf(0f) }
     var dragAngleY by remember { mutableFloatStateOf(0f) }
+    var dragVelX by remember { mutableFloatStateOf(0f) }
+    var dragVelY by remember { mutableFloatStateOf(0f) }
     var solarisTimeSec by remember { mutableFloatStateOf(0f) }
     var smoothedAmplitude by remember { mutableFloatStateOf(0f) }
     val solarisEngine = remember { SolarisOrbEngine() }
 
-    LaunchedEffect(style) {
+    LaunchedEffect(style, reducedMotion) {
         if (style == OrbStyle.SOLARIS) {
             var lastNanos = 0L
+            val timeScale = if (reducedMotion) 0.25f else 1f
             while (true) {
                 withFrameNanos { frameNanos ->
-                    if (lastNanos != 0L) {
-                        val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                        solarisTimeSec += dt
+                    val dt = if (lastNanos != 0L) {
+                        ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    } else {
+                        0.016f
                     }
                     lastNanos = frameNanos
+                    solarisTimeSec += dt * timeScale
+
+                    // Apply smooth inertial momentum from user drag
+                    if (kotlin.math.abs(dragVelX) > 0.01f || kotlin.math.abs(dragVelY) > 0.01f) {
+                        dragAngleX = (dragAngleX + dragVelX * dt) % 360f
+                        dragAngleY = (dragAngleY + dragVelY * dt).coerceIn(-65f, 65f)
+                        val damping = exp(-3.4f * dt)
+                        dragVelX *= damping
+                        dragVelY *= damping
+                    }
+
                     val targetAmp = amplitude.coerceIn(0f, 1f)
-                    smoothedAmplitude += (targetAmp - smoothedAmplitude) * 0.18f
+                    smoothedAmplitude += (targetAmp - smoothedAmplitude) * 0.20f
                 }
             }
         }
@@ -126,8 +144,12 @@ fun TwoOrb(
             .size(size)
             .pointerInput(Unit) {
                 detectDragGestures { _, dragAmount ->
-                    dragAngleX = (dragAngleX + dragAmount.x * 0.4f) % 360f
-                    dragAngleY = (dragAngleY + dragAmount.y * 0.4f) % 360f
+                    val dx = dragAmount.x * 0.42f
+                    val dy = dragAmount.y * 0.36f
+                    dragAngleX = (dragAngleX + dx) % 360f
+                    dragAngleY = (dragAngleY + dy).coerceIn(-65f, 65f)
+                    dragVelX = (dx * 22f).coerceIn(-420f, 420f)
+                    dragVelY = (dy * 18f).coerceIn(-260f, 260f)
                 }
             }
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),

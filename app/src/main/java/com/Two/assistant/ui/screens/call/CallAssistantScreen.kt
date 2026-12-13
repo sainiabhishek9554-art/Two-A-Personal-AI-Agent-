@@ -73,12 +73,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.Two.assistant.call.AutoAnswerMode
 import com.Two.assistant.call.CallDirection
 import com.Two.assistant.call.CallForwardingHelper
 import com.Two.assistant.call.CallHandledBy
 import com.Two.assistant.call.CallMemoryRepository
 import com.Two.assistant.call.CallSessionEntity
 import com.Two.assistant.call.CallUrgency
+import com.Two.assistant.call.TwoCallStateManager
 import com.Two.assistant.ui.components.NovaButton
 import com.Two.assistant.ui.components.NovaButtonType
 import com.Two.assistant.ui.components.NovaGlassCard
@@ -116,6 +118,7 @@ fun CallAssistantScreen(
     val historyFilter by vm.historyFilter.collectAsState()
     val searchQuery by vm.searchQuery.collectAsState()
     val bridgeSpam by vm.bridgeSpamNumbers.collectAsState()
+    val bridgeStatusMessage by vm.bridgeStatusMessage.collectAsState()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("Home", "Setup & Fwd", "History", "Rules")
@@ -131,6 +134,14 @@ fun CallAssistantScreen(
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK || result.resultCode == Activity.RESULT_CANCELED) {
             vm.refreshPermissions()
+        }
+    }
+
+    val specialContactLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickContact()
+    ) { uri ->
+        if (uri != null) {
+            vm.addSpecialFromContactUri(uri)
         }
     }
 
@@ -158,6 +169,9 @@ fun CallAssistantScreen(
                         when {
                             rationale.isRoleRequest -> {
                                 vm.buildCallScreeningRoleIntent()?.let { roleLauncher.launch(it) }
+                            }
+                            rationale.isDialerRoleRequest -> {
+                                vm.buildDialerRoleIntent()?.let { roleLauncher.launch(it) }
                             }
                             rationale.isBatteryExemption -> {
                                 vm.openBatteryOptimizationExemption()
@@ -255,7 +269,15 @@ fun CallAssistantScreen(
                             }
                             vm.toggleMasterEnabled(enable)
                         },
+                        onToggleBusy = { vm.toggleOwnerBusy(it) },
+                        onOpenLiveCall = {
+                            context.startActivity(Intent(context, LiveCallActivity::class.java))
+                        },
+                        onOpenDialer = {
+                            context.startActivity(Intent(context, TwoDialerActivity::class.java))
+                        },
                         onOpenSetup = { selectedTab = 1 },
+                        onOpenRules = { selectedTab = 3 },
                         onMarkAllRead = { vm.markAllNotesRead() },
                         onOpenTranscript = onOpenTranscript
                     )
@@ -271,8 +293,28 @@ fun CallAssistantScreen(
                                 PermissionRationale(
                                     key = "role_screening",
                                     title = "Allow Two to Screen Unknown Spam Calls?",
-                                    description = "Android calls Two ONLY for numbers not saved in your Contacts. Saved contacts ring you normally. Two never records or captures SIM call audio.",
+                                    description = "Android calls Two ONLY for numbers not saved in your Contacts. Saved contacts ring you normally.",
                                     isRoleRequest = true
+                                )
+                            )
+                        },
+                        onRequestDialerRole = {
+                            vm.requestRationale(
+                                PermissionRationale(
+                                    key = "role_dialer",
+                                    title = "Set Two as Default Phone / Dialer?",
+                                    description = "Setting Two as Default Dialer activates InCallService so Two can answer incoming calls, place AI mission calls, control speakerphone, and show the live Take Over screen.",
+                                    isDialerRoleRequest = true
+                                )
+                            )
+                        },
+                        onRequestMic = {
+                            vm.requestRationale(
+                                PermissionRationale(
+                                    key = "record_audio",
+                                    title = "Microphone Access for AI Voice Calls",
+                                    description = "Used so Two can listen to the caller on speakerphone during AI-answered calls.",
+                                    androidPermission = Manifest.permission.RECORD_AUDIO
                                 )
                             )
                         },
@@ -280,11 +322,23 @@ fun CallAssistantScreen(
                             vm.requestRationale(
                                 PermissionRationale(
                                     key = "read_phone_state",
-                                    title = "Dual-SIM Selection Permission",
-                                    description = "Used only to list your active SIM cards (SIM 1 / SIM 2) so conditional forwarding USSD runs on the right SIM. Never reads call logs.",
+                                    title = "Call State & Dual-SIM Permission",
+                                    description = "Detects incoming/outgoing calls in Fallback mode and lists active SIM cards (SIM 1 / SIM 2).",
                                     androidPermission = Manifest.permission.READ_PHONE_STATE
                                 )
                             )
+                        },
+                        onRequestAnswerCalls = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                vm.requestRationale(
+                                    PermissionRationale(
+                                        key = "answer_phone_calls",
+                                        title = "Auto-Answer Calls Permission",
+                                        description = "Allows Two to automatically pick up or hang up calls when Busy/Auto-Answer mode is ON, even if Two is not Default Dialer.",
+                                        androidPermission = Manifest.permission.ANSWER_PHONE_CALLS
+                                    )
+                                )
+                            }
                         },
                         onRequestCallPhone = {
                             vm.requestRationale(
@@ -353,10 +407,38 @@ fun CallAssistantScreen(
                         settings = settings,
                         isPlayRestricted = perms.isPlayRestricted,
                         bridgeSpam = bridgeSpam,
+                        bridgeStatusMessage = bridgeStatusMessage,
+                        hasContactsPermission = perms.readContactsGranted,
                         onUpdateBossName = { vm.updateBossName(it) },
                         onUpdateIntroLine = { vm.updateIntroLine(it) },
                         onUpdateLanguage = { vm.updateLanguage(it) },
                         onToggleConfirmAi = { vm.toggleConfirmBeforeAi(it) },
+                        onUpdateAutoAnswerMode = { vm.updateAutoAnswerMode(it) },
+                        onUpdateAutoAnswerDelay = { vm.updateAutoAnswerDelay(it) },
+                        onToggleOwnerBusy = { vm.toggleOwnerBusy(it) },
+                        onUpdateOwnerBusyStatus = { vm.updateOwnerBusyStatus(it) },
+                        onToggleSpeakerAi = { vm.toggleSpeakerAi(it) },
+                        onToggleScreenUnknown = { vm.toggleScreenUnknownWithAi(it) },
+                        onToggleIgnoreUnknown = { vm.toggleIgnoreUnknownCalls(it) },
+                        onToggleAutoCutSpam = { vm.toggleAutoCutSpam(it) },
+                        onAddSpecial = { vm.addSpecialNumber(it) },
+                        onRemoveSpecial = { vm.removeSpecialNumber(it) },
+                        onPickSpecialContact = {
+                            if (perms.readContactsGranted) {
+                                specialContactLauncher.launch(null)
+                            } else {
+                                vm.requestRationale(
+                                    PermissionRationale(
+                                        key = "read_contacts",
+                                        title = "Contacts Permission for Special Numbers",
+                                        description = "Grant Contacts permission so you can pick a VIP/Special number directly from Contacts.",
+                                        androidPermission = Manifest.permission.READ_CONTACTS
+                                    )
+                                )
+                            }
+                        },
+                        onUpdateBridgeWsUrl = { vm.updateBridgeWsUrl(it) },
+                        onTestBridge = { vm.testBridgeConnection(it) },
                         onToggleBlockHidden = { vm.toggleBlockHidden(it) },
                         onUpdateRepeat = { threshold, win -> vm.updateRepeatThreshold(threshold, win) },
                         onAddAllow = { vm.addAllowNumber(it) },
@@ -379,11 +461,43 @@ private fun CallHomeTab(
     unreadNotes: List<com.Two.assistant.call.CallNoteEntity>,
     recentSessions: List<CallSessionEntity>,
     onToggleMaster: (Boolean) -> Unit,
+    onToggleBusy: (Boolean) -> Unit,
+    onOpenLiveCall: () -> Unit,
+    onOpenDialer: () -> Unit,
     onOpenSetup: () -> Unit,
+    onOpenRules: () -> Unit,
     onMarkAllRead: () -> Unit,
     onOpenTranscript: (String) -> Unit
 ) {
     val colors = LocalNovaColors.current
+    val activeLiveCall by TwoCallStateManager.liveCall.collectAsState()
+
+    activeLiveCall?.let { live ->
+        NovaGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenLiveCall() },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "LIVE CALL: ${live.displayTitle}",
+                        color = colors.accent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${live.statusNote} • Tap to view transcript & Take Over",
+                        color = colors.textSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+                Icon(Icons.Default.Call, contentDescription = "Open Live Call", tint = colors.accent)
+            }
+        }
+    }
 
     NovaGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -400,13 +514,19 @@ private fun CallHomeTab(
                         color = colors.textPrimary
                     )
                     Text(
-                        text = if (settings.forwardingConfirmed) {
-                            "Forwarding verified after ${settings.ringDelaySeconds}s (${settings.bossName})"
-                        } else {
-                            "Conditional forwarding not confirmed yet — tap Setup & Fwd to test"
+                        text = when {
+                            perms.dialerRoleHeld -> "Default Dialer Ready • Mode: ${AutoAnswerMode.parse(settings.autoAnswerMode).displayName}"
+                            perms.fallbackMonitorActive && perms.answerPhoneCallsGranted ->
+                                "Fallback Engine Ready • Mode: ${AutoAnswerMode.parse(settings.autoAnswerMode).displayName}"
+                            settings.forwardingConfirmed -> "Forwarding verified after ${settings.ringDelaySeconds}s (${settings.bossName})"
+                            else -> "Set Default Dialer or grant Phone + Auto-Answer in Setup tab"
                         },
                         fontSize = 12.sp,
-                        color = if (settings.forwardingConfirmed) colors.success else colors.warning
+                        color = if (perms.dialerRoleHeld || (perms.fallbackMonitorActive && perms.answerPhoneCallsGranted) || settings.forwardingConfirmed) {
+                            colors.success
+                        } else {
+                            colors.warning
+                        }
                     )
                 }
                 Switch(
@@ -417,9 +537,40 @@ private fun CallHomeTab(
             }
 
             Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Busy / Meeting Mode", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = if (settings.ownerBusyActive) settings.ownerBusyStatus else "Turn ON so Two picks up calls automatically",
+                        color = colors.textSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = settings.ownerBusyActive,
+                    onCheckedChange = onToggleBusy,
+                    modifier = Modifier.testTag("call_busy_mode_switch")
+                )
+            }
+
+            Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                StatusChip(
+                    label = when {
+                        perms.dialerRoleHeld -> "Default Dialer: Active"
+                        perms.fallbackMonitorActive -> "Fallback Monitor: Active"
+                        else -> "Call Engine: Setup"
+                    },
+                    light = if (perms.dialerRoleHeld || perms.fallbackMonitorActive) StatusLight.GREEN else StatusLight.AMBER,
+                    onClick = onOpenSetup
+                )
                 StatusChip(
                     label = when {
                         !perms.callScreeningSupported -> "Screener: Android 10+ Only"
@@ -430,13 +581,34 @@ private fun CallHomeTab(
                     onClick = onOpenSetup
                 )
                 StatusChip(
-                    label = if (settings.forwardingConfirmed) "Forwarding: Confirmed" else "Forwarding: Unconfirmed",
-                    light = if (settings.forwardingConfirmed) StatusLight.GREEN else StatusLight.AMBER,
+                    label = if (perms.speechRecognizerReady) "Speech STT: Ready" else "Speech STT: Missing",
+                    light = if (perms.speechRecognizerReady) StatusLight.GREEN else StatusLight.AMBER,
                     onClick = onOpenSetup
                 )
                 StatusChip(
-                    label = if (perms.isPlayRestricted) "Mode: Play Safe" else "Mode: Direct",
-                    light = StatusLight.GREEN
+                    label = if (perms.hasAiKey) "AI Brain: Cloud Ready" else "AI Brain: Local Fallback",
+                    light = StatusLight.GREEN,
+                    onClick = onOpenSetup
+                )
+                StatusChip(
+                    label = "Special VIP: ${settings.specialNumbers.size}",
+                    light = StatusLight.GREEN,
+                    onClick = onOpenRules
+                )
+                StatusChip(
+                    label = if (settings.ignoreUnknownCalls) "Unknown: Ignored" else "Unknown: Screen AI",
+                    light = if (settings.ignoreUnknownCalls) StatusLight.AMBER else StatusLight.GREEN,
+                    onClick = onOpenRules
+                )
+                StatusChip(
+                    label = if (settings.autoCutSpam) "Spam Cut: ON" else "Spam Cut: OFF",
+                    light = if (settings.autoCutSpam) StatusLight.GREEN else StatusLight.AMBER,
+                    onClick = onOpenRules
+                )
+                StatusChip(
+                    label = "Open Two Dialer",
+                    light = StatusLight.GREEN,
+                    onClick = onOpenDialer
                 )
             }
         }
@@ -535,7 +707,10 @@ private fun CallSetupAndForwardingTab(
     ussdMessage: String?,
     onSelectSim: (Int) -> Unit,
     onRequestRole: () -> Unit,
+    onRequestDialerRole: () -> Unit,
+    onRequestMic: () -> Unit,
     onRequestPhoneState: () -> Unit,
+    onRequestAnswerCalls: () -> Unit,
     onRequestCallPhone: () -> Unit,
     onRequestContacts: () -> Unit,
     onRequestNotifications: () -> Unit,
@@ -557,10 +732,34 @@ private fun CallSetupAndForwardingTab(
     var showOemGuide by remember { mutableStateOf(false) }
     var showCarrierTips by remember { mutableStateOf(false) }
 
+    NovaGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 12.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "2-Way Call Audio: Speakerphone vs Voice Bridge",
+                color = colors.accent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Most Android phones use Hardware Echo Cancellation (AEC) on cellular calls, which can mute app TTS & block app mic recording. For 100% reliable HD two-way AI calls, connect the free Voice Bridge server in Rules -> Bridge URL + enter your Bridge Number below.",
+                color = colors.textSecondary,
+                fontSize = 12.sp
+            )
+        }
+    }
+
     NovaSectionHeader("1. Permission & Role Checklist")
     NovaGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 6.dp) {
         Column {
             if (perms.callScreeningSupported) {
+                NovaSettingsRow(
+                    title = "Default Phone / Dialer Role (InCallService)",
+                    subtitle = if (perms.dialerRoleHeld) "Active — Two can answer & talk on calls directly" else "Tap to set Two as Default Dialer for AI answering & Take Over UI",
+                    leadingIcon = Icons.Default.Call,
+                    trailingBadge = if (perms.dialerRoleHeld) "READY" else "SETUP",
+                    onClick = onRequestDialerRole
+                )
+                NovaSettingsDivider()
                 NovaSettingsRow(
                     title = "Caller ID & Spam Screening Role",
                     subtitle = if (perms.callScreeningRoleHeld) "Active — screens unknown callers only" else "Tap to set Two as Call Screening app",
@@ -571,12 +770,32 @@ private fun CallSetupAndForwardingTab(
                 NovaSettingsDivider()
             }
             NovaSettingsRow(
-                title = "Dual-SIM Info (READ_PHONE_STATE)",
-                subtitle = if (perms.readPhoneStateGranted) "${perms.simSlots.size.coerceAtLeast(1)} SIM slot(s) detected" else "Used only for dual-SIM selection",
+                title = "Microphone (RECORD_AUDIO)",
+                subtitle = if (perms.recordAudioGranted) "Granted — Two listens to caller on Speaker AI" else "Tap to allow AI call voice listening",
+                leadingIcon = Icons.Default.NotificationsActive,
+                trailingBadge = if (perms.recordAudioGranted) "GRANTED" else "ASK",
+                onClick = onRequestMic
+            )
+            NovaSettingsDivider()
+            NovaSettingsRow(
+                title = "Call State & Dual-SIM (READ_PHONE_STATE)",
+                subtitle = if (perms.readPhoneStateGranted) {
+                    "${perms.simSlots.size.coerceAtLeast(1)} SIM slot(s) • Fallback Monitor ${if (perms.fallbackMonitorActive) "Active" else "Ready"}"
+                } else "Required for Fallback call detection & dual-SIM selection",
                 leadingIcon = Icons.Default.SettingsPhone,
                 trailingBadge = if (perms.readPhoneStateGranted) "GRANTED" else "ASK",
                 onClick = onRequestPhoneState
             )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NovaSettingsDivider()
+                NovaSettingsRow(
+                    title = "Auto-Answer Calls (ANSWER_PHONE_CALLS)",
+                    subtitle = if (perms.answerPhoneCallsGranted) "Granted — Fallback auto-answer & hangup ready" else "Tap so Two can answer/hang up calls without Default Dialer",
+                    leadingIcon = Icons.Default.Call,
+                    trailingBadge = if (perms.answerPhoneCallsGranted) "GRANTED" else "ASK",
+                    onClick = onRequestAnswerCalls
+                )
+            }
             NovaSettingsDivider()
             NovaSettingsRow(
                 title = "Phone Calls & USSD (CALL_PHONE)",
@@ -1000,10 +1219,25 @@ private fun CallRulesTab(
     settings: com.Two.assistant.call.CallAssistantSettings,
     isPlayRestricted: Boolean,
     bridgeSpam: Set<String>,
+    bridgeStatusMessage: String?,
+    hasContactsPermission: Boolean,
     onUpdateBossName: (String) -> Unit,
     onUpdateIntroLine: (String) -> Unit,
     onUpdateLanguage: (String) -> Unit,
     onToggleConfirmAi: (Boolean) -> Unit,
+    onUpdateAutoAnswerMode: (String) -> Unit,
+    onUpdateAutoAnswerDelay: (Int) -> Unit,
+    onToggleOwnerBusy: (Boolean) -> Unit,
+    onUpdateOwnerBusyStatus: (String) -> Unit,
+    onToggleSpeakerAi: (Boolean) -> Unit,
+    onToggleScreenUnknown: (Boolean) -> Unit,
+    onToggleIgnoreUnknown: (Boolean) -> Unit,
+    onToggleAutoCutSpam: (Boolean) -> Unit,
+    onAddSpecial: (String) -> Unit,
+    onRemoveSpecial: (String) -> Unit,
+    onPickSpecialContact: () -> Unit,
+    onUpdateBridgeWsUrl: (String) -> Unit,
+    onTestBridge: (String) -> Unit,
     onToggleBlockHidden: (Boolean) -> Unit,
     onUpdateRepeat: (Int, Int) -> Unit,
     onAddAllow: (String) -> Unit,
@@ -1014,7 +1248,241 @@ private fun CallRulesTab(
     val colors = LocalNovaColors.current
     var bossDraft by remember(settings.bossName) { mutableStateOf(settings.bossName) }
     var introDraft by remember(settings.introLine) { mutableStateOf(settings.introLine) }
+    var busyStatusDraft by remember(settings.ownerBusyStatus) { mutableStateOf(settings.ownerBusyStatus) }
+    var wsUrlDraft by remember(settings.bridgeWsUrl) { mutableStateOf(settings.bridgeWsUrl) }
+    var specialInput by remember { mutableStateOf("") }
     var numberInput by remember { mutableStateOf("") }
+
+    NovaSectionHeader("Special Numbers (VIP — Two Never Answers)")
+    NovaGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Save VIP/Special numbers here. When they call, Two NEVER auto-answers or blocks — the call rings straight through so you pick it up yourself.",
+                color = colors.textSecondary,
+                fontSize = 12.sp
+            )
+            OutlinedTextField(
+                value = specialInput,
+                onValueChange = { specialInput = it },
+                label = { Text("Special Phone Number") },
+                placeholder = { Text("+9198XXXXXXXX") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("special_number_input")
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                NovaButton(
+                    text = "Save Special",
+                    onClick = {
+                        if (specialInput.isNotBlank()) {
+                            onAddSpecial(specialInput)
+                            specialInput = ""
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    testTag = "add_special_number_button"
+                )
+                NovaButton(
+                    text = if (hasContactsPermission) "Pick Contact" else "Allow & Pick",
+                    onClick = onPickSpecialContact,
+                    type = NovaButtonType.SECONDARY,
+                    modifier = Modifier.weight(1f),
+                    testTag = "pick_special_contact_button"
+                )
+            }
+            if (settings.specialNumbers.isNotEmpty()) {
+                Text("Saved Special Numbers (${settings.specialNumbers.size})", color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                settings.specialNumbers.forEach { num ->
+                    NumberRuleRow(number = num, onDelete = { onRemoveSpecial(num) })
+                }
+            }
+        }
+    }
+
+    NovaSectionHeader("Auto-Answer Rules & Busy Mode")
+    NovaGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Choose when Two answers calls automatically (requires Default Dialer role):",
+                color = colors.textSecondary,
+                fontSize = 12.sp
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AutoAnswerMode.entries.forEach { mode ->
+                    val active = AutoAnswerMode.parse(settings.autoAnswerMode) == mode
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (active) colors.accent else colors.surfaceRaised)
+                            .border(1.dp, if (active) colors.accent else colors.rimLight, RoundedCornerShape(16.dp))
+                            .clickable { onUpdateAutoAnswerMode(mode.id) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("auto_answer_mode_${mode.id.lowercase()}")
+                    ) {
+                        Text(
+                            text = mode.displayName,
+                            color = if (active) colors.onAccent else colors.textPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+            Text(
+                text = AutoAnswerMode.parse(settings.autoAnswerMode).description,
+                color = colors.accent,
+                fontSize = 11.sp
+            )
+
+            Text(
+                text = "Auto-Answer Delay: ${settings.autoAnswerDelaySeconds}s",
+                color = colors.textPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Slider(
+                value = settings.autoAnswerDelaySeconds.toFloat(),
+                onValueChange = { onUpdateAutoAnswerDelay(it.roundToInt().coerceIn(2, 30)) },
+                valueRange = 2f..30f
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Busy / Driving Mode", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Tell callers why you can't talk right now", color = colors.textSecondary, fontSize = 12.sp)
+                }
+                Switch(checked = settings.ownerBusyActive, onCheckedChange = onToggleOwnerBusy)
+            }
+
+            OutlinedTextField(
+                value = busyStatusDraft,
+                onValueChange = { busyStatusDraft = it },
+                label = { Text("Busy Instruction / Status Message") },
+                maxLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (busyStatusDraft.trim() != settings.ownerBusyStatus) {
+                NovaButton(
+                    text = "Save Busy Message",
+                    onClick = { onUpdateOwnerBusyStatus(busyStatusDraft) },
+                    type = NovaButtonType.SECONDARY,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Ignore Unknown Callers (No AI React)", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Do not answer or react to unknown numbers (spam auto-cut still works)", color = colors.textSecondary, fontSize = 12.sp)
+                }
+                Switch(
+                    checked = settings.ignoreUnknownCalls,
+                    onCheckedChange = onToggleIgnoreUnknown,
+                    modifier = Modifier.testTag("ignore_unknown_calls_switch")
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Screen Unknown Calls with AI", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        if (settings.ignoreUnknownCalls) "Paused while Ignore Unknown Callers is ON"
+                        else "Ask unknown callers who they are & why they called",
+                        color = colors.textSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+                Switch(
+                    checked = settings.screenUnknownWithAi && !settings.ignoreUnknownCalls,
+                    onCheckedChange = onToggleScreenUnknown,
+                    modifier = Modifier.testTag("screen_unknown_with_ai_switch")
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("On-Device Speakerphone AI", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Free zero-server voice AI via Speakerphone + Mic", color = colors.textSecondary, fontSize = 12.sp)
+                }
+                Switch(checked = settings.speakerAiEnabled, onCheckedChange = onToggleSpeakerAi)
+            }
+
+            OutlinedTextField(
+                value = wsUrlDraft,
+                onValueChange = { wsUrlDraft = it },
+                label = { Text("Self-Hosted Cloud Voice Bridge URL (HD 2-Way Audio)") },
+                placeholder = { Text("wss://your-bridge.onrender.com/ws") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("bridge_ws_url_input")
+            )
+            Text(
+                text = "Recommended for 100% clear two-way audio (bypasses Android modem AEC). Deploy the included /bridge-server folder free on Render/PC.",
+                color = colors.textTertiary,
+                fontSize = 11.sp
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (wsUrlDraft.trim() != settings.bridgeWsUrl) {
+                    NovaButton(
+                        text = "Save Bridge URL",
+                        onClick = { onUpdateBridgeWsUrl(wsUrlDraft) },
+                        type = NovaButtonType.SECONDARY,
+                        modifier = Modifier.weight(1f),
+                        testTag = "save_bridge_ws_url_button"
+                    )
+                }
+                NovaButton(
+                    text = "Test Bridge",
+                    onClick = { onTestBridge(wsUrlDraft) },
+                    type = NovaButtonType.SECONDARY,
+                    modifier = Modifier.weight(1f),
+                    testTag = "test_bridge_connection_button"
+                )
+            }
+            if (!bridgeStatusMessage.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceRaised)
+                        .border(1.dp, colors.accent.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .padding(10.dp)
+                ) {
+                    Text(bridgeStatusMessage, color = colors.textPrimary, fontSize = 12.sp)
+                }
+            }
+        }
+    }
 
     NovaSectionHeader("Assistant Persona & Outbound Safety")
     NovaGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
@@ -1094,6 +1562,22 @@ private fun CallRulesTab(
     NovaSectionHeader("Spam Screening Rules")
     NovaGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Auto-Cut Spam Calls Immediately", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Instantly reject/disconnect spam, telemarketer, & blocked callers", color = colors.textSecondary, fontSize = 12.sp)
+                }
+                Switch(
+                    checked = settings.autoCutSpam,
+                    onCheckedChange = onToggleAutoCutSpam,
+                    modifier = Modifier.testTag("auto_cut_spam_switch")
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

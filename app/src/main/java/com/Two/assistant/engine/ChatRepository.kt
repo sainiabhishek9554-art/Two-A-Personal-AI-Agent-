@@ -36,6 +36,14 @@ object ChatRepository {
 
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
+    @Volatile
+    private var lastUserMessage: Pair<String, Long>? = null
+
+    fun getRecentUserMessage(maxAgeMs: Long = 20_000L): String? {
+        val entry = lastUserMessage ?: return null
+        return if (System.currentTimeMillis() - entry.second <= maxAgeMs) entry.first else null
+    }
+
     suspend fun sendChat(
         systemPrompt: String,
         history: List<ChatMessage>,
@@ -43,6 +51,9 @@ object ChatRepository {
         imageJpeg: ByteArray? = null,
         onUpdate: (partialContent: String, isFinished: Boolean, options: List<String>, taskId: String?) -> Unit
     ): Result<String> = withContext(Dispatchers.IO) {
+        if (userMessage.isNotBlank()) {
+            lastUserMessage = userMessage.trim() to System.currentTimeMillis()
+        }
         val groqKey = KeyVault.get(KeyVault.SLOT_GROQ)
         val geminiKey = KeyVault.get(KeyVault.SLOT_GEMINI)
 

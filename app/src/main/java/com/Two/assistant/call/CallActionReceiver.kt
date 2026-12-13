@@ -69,12 +69,40 @@ class CallActionReceiver : BroadcastReceiver() {
                     runCatching { context.startActivity(dialIntent) }
                 }
             }
+            ACTION_ANSWER_CALL -> {
+                CallNotificationHelper.cancelIncomingCallNotification(context)
+                TwoCallStateManager.answerCall(asAi = false, context = context.applicationContext)
+            }
+
+            ACTION_ANSWER_AI_CALL -> {
+                CallNotificationHelper.cancelIncomingCallNotification(context)
+                TwoCallStateManager.answerCall(asAi = true, context = context.applicationContext)
+            }
+
+            ACTION_DECLINE_CALL -> {
+                CallNotificationHelper.cancelIncomingCallNotification(context)
+                CallNotificationHelper.cancelOngoingCallNotification(context)
+                TwoCallStateManager.rejectOrHangupCall(context.applicationContext)
+            }
+
+            ACTION_TAKE_OVER_CALL -> {
+                TwoCallStateManager.takeOverCall(context.applicationContext)
+            }
+
+            ACTION_START_AI_NOW -> {
+                TwoCallStateManager.startAiOnActiveCall(context.applicationContext)
+            }
         }
     }
 
     companion object {
         const val ACTION_MARK_READ = "com.Two.assistant.call.ACTION_MARK_READ"
         const val ACTION_CALL_BACK = "com.Two.assistant.call.ACTION_CALL_BACK"
+        const val ACTION_ANSWER_CALL = "com.Two.assistant.call.ACTION_ANSWER_CALL"
+        const val ACTION_ANSWER_AI_CALL = "com.Two.assistant.call.ACTION_ANSWER_AI_CALL"
+        const val ACTION_DECLINE_CALL = "com.Two.assistant.call.ACTION_DECLINE_CALL"
+        const val ACTION_TAKE_OVER_CALL = "com.Two.assistant.call.ACTION_TAKE_OVER_CALL"
+        const val ACTION_START_AI_NOW = "com.Two.assistant.call.ACTION_START_AI_NOW"
         const val EXTRA_SESSION_ID = "session_id"
         const val EXTRA_NUMBER = "number"
         const val EXTRA_NOTIFICATION_ID = "notification_id"

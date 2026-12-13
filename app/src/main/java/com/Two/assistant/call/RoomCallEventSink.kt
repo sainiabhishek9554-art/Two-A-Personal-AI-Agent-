@@ -12,6 +12,7 @@ class RoomCallEventSink(private val context: Context) : CallEventSink {
 
     override suspend fun onBridgeCallResult(result: BridgeCallResult) {
         val detail = repo.saveBridgeResult(result)
+        TwoCallStateManager.completeBridgeLiveSession(result.sessionId, result.summary)
         if (result.spamFlag && result.number.isNotBlank()) {
             CallAssistantConfig.markBridgeSpamFast(appContext, result.number, isSpam = true)
             CallAssistantConfig.addBlockListNumber(appContext, result.number)
