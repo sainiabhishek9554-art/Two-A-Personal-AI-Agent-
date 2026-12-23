@@ -26,7 +26,10 @@ ASSISTANT CONDUCT:
         liveContext: String = "",
         memorySnippets: String = "",
         userName: String = "",
-        liveInternetEnabled: Boolean = true
+        liveInternetEnabled: Boolean = true,
+        empathyDirective: String = "",
+        styleDirective: String = "",
+        emotionalMemory: String = ""
     ): String {
         val sections = mutableListOf<String>()
 
@@ -119,6 +122,21 @@ ASSISTANT CONDUCT:
         // (h) Memory Snippets
         if (memorySnippets.isNotBlank()) {
             sections.add("DURABLE USER MEMORY:\n$memorySnippets")
+        }
+
+        // (h2) Emotional & Relational Memory + Gentle Follow-Ups
+        if (emotionalMemory.isNotBlank()) {
+            sections.add("EMOTIONAL & RELATIONAL MEMORY:\n$emotionalMemory")
+        }
+
+        // (h3) Learned Style & Tone Adaptation
+        if (styleDirective.isNotBlank()) {
+            sections.add("STYLE & TONE ADAPTATION:\n$styleDirective")
+        }
+
+        // (h4) Real-Time Empathy & Voice Pacing Layer
+        if (empathyDirective.isNotBlank()) {
+            sections.add("EMPATHY & VOICE PACING:\n$empathyDirective")
         }
 
         // (i) Continuing conversation recap

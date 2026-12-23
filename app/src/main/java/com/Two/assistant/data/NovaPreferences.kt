@@ -38,6 +38,8 @@ object NovaPreferences {
     val KEY_VOICE_MODEL_CHOICE = stringPreferencesKey("voice_model_choice")
     val KEY_MEMORY_ENABLED = booleanPreferencesKey("memory_enabled")
     val KEY_MEMORY_AUTOSAVE = booleanPreferencesKey("memory_autosave")
+    val KEY_EMOTIONAL_MEMORY_ENABLED = booleanPreferencesKey("emotional_memory_enabled")
+    val KEY_STYLE_PROFILE_JSON = stringPreferencesKey("style_adaptation_profile_json")
     val KEY_INCOGNITO = booleanPreferencesKey("incognito")
     val KEY_RETENTION = stringPreferencesKey("retention") // FOREVER, ONE_YEAR, 90_DAYS, 30_DAYS
     val KEY_BIOMETRIC_FOR_HIGH_RISK = booleanPreferencesKey("biometric_for_high_risk")

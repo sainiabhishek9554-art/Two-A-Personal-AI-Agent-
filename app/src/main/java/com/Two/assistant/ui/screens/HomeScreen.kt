@@ -2,6 +2,7 @@ package com.Two.assistant.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -130,18 +131,19 @@ fun HomeScreen(
                 }
             }
 
-            // Original TwoOrb centered cleanly in the screen
-            Box(
+            // Original TwoOrb centered cleanly in the screen (20% larger showcase)
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
+                val orbSize = minOf(318.dp, maxWidth * 0.92f, maxHeight * 0.92f)
                 TwoOrb(
                     state = voiceState,
                     style = orbStyle,
                     amplitude = liveRms,
-                    size = 264.dp,
+                    size = orbSize,
                     onClick = onNavigateToVoice,
                     modifier = Modifier.testTag("home_living_orb")
                 )

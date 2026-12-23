@@ -28,15 +28,17 @@ import com.Two.assistant.call.CallTurnEntity
         CallTurnEntity::class,
         CallNoteEntity::class,
         AutoReplyRuleEntity::class,
-        AutoReplyMessageEntity::class
+        AutoReplyMessageEntity::class,
+        EmotionalMemoryEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class TwoDatabase : RoomDatabase() {
     abstract fun memoryDao(): MemoryDao
     abstract fun callMemoryDao(): CallMemoryDao
     abstract fun autoReplyDao(): AutoReplyDao
+    abstract fun emotionalMemoryDao(): EmotionalMemoryDao
 
     companion object {
         @Volatile
@@ -275,6 +277,37 @@ abstract class TwoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `emotional_memories` (
+                        `id` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `summary` TEXT NOT NULL,
+                        `mood` TEXT NOT NULL,
+                        `intensity` REAL NOT NULL,
+                        `peopleTag` TEXT NOT NULL,
+                        `followUpPrompt` TEXT NOT NULL,
+                        `followUpDueAt` INTEGER,
+                        `followUpDone` INTEGER NOT NULL,
+                        `importance` INTEGER NOT NULL,
+                        `sourceChannel` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `lastReferencedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_emotional_memories_mood` ON `emotional_memories` (`mood`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_emotional_memories_category` ON `emotional_memories` (`category`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_emotional_memories_importance` ON `emotional_memories` (`importance`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_emotional_memories_followUpDone` ON `emotional_memories` (`followUpDone`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_emotional_memories_followUpDueAt` ON `emotional_memories` (`followUpDueAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_emotional_memories_createdAt` ON `emotional_memories` (`createdAt`)")
+            }
+        }
+
         fun getInstance(context: Context): TwoDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -282,7 +315,7 @@ abstract class TwoDatabase : RoomDatabase() {
                     TwoDatabase::class.java,
                     "two_encrypted_memory.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance

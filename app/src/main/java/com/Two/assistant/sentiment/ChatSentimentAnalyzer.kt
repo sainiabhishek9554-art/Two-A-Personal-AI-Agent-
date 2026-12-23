@@ -246,6 +246,26 @@ object ChatSentimentAnalyzer {
             }
         }
 
+        // Sarcasm / irony flip: positive praise paired with eye-roll/negative cues
+        val sarcasmLead = lower.contains("wah ") || lower.contains("waah") ||
+            lower.contains("great job") || lower.contains("thanks a lot") ||
+            lower.contains("bahut accha") || lower.contains("bahut badhiya") ||
+            lower.contains("amazing day") || lower.contains("love my life")
+        val hasContradictor = text.contains("🙄") || text.contains("😒") ||
+            text.contains("💔") || text.contains("😭") || lower.contains("bekar") ||
+            lower.contains("barbad") || lower.contains("worst") || text.contains("...")
+        if (sarcasmLead && hasContradictor) {
+            val diverted = (scores[EmotionalTone.HAPPY] ?: 0f) * 0.85f
+            scores[EmotionalTone.HAPPY] = 0f
+            scores[EmotionalTone.ANGRY] = (scores[EmotionalTone.ANGRY] ?: 0f) + max(1.6f, diverted * 0.65f)
+            scores[EmotionalTone.SAD] = (scores[EmotionalTone.SAD] ?: 0f) + 1.0f
+        }
+
+        // Soft ellipsis cue subtly hints reflective/tender tone when no stronger mood dominates
+        if (text.contains("...") && (scores[EmotionalTone.HAPPY] ?: 0f) < 1.0f) {
+            scores[EmotionalTone.SAD] = (scores[EmotionalTone.SAD] ?: 0f) + 0.55f
+        }
+
         // Slight weight emphasis when spoken/typed by user
         if (role.equals("user", ignoreCase = true)) {
             for (tone in EmotionalTone.entries) {

@@ -69,8 +69,10 @@ object MemoryManager {
     }
 
     suspend fun wipeAll(context: Context) = withContext(Dispatchers.IO) {
-        val dao = TwoDatabase.getInstance(context).memoryDao()
+        val db = TwoDatabase.getInstance(context)
+        val dao = db.memoryDao()
         dao.wipeAllFacts()
         dao.wipeAllMessages()
+        db.emotionalMemoryDao().wipeAll()
     }
 }

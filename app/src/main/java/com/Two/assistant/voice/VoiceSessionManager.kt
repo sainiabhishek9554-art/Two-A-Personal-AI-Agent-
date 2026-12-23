@@ -16,11 +16,14 @@ import com.Two.assistant.engine.ChatRepository
 import com.Two.assistant.engine.EngineError
 import com.Two.assistant.engine.ModelManager
 import com.Two.assistant.engine.ModelNormalizer
+import com.Two.assistant.memory.EmotionalMemoryEngine
 import com.Two.assistant.memory.MemoryManager
 import com.Two.assistant.memory.MessageEntity
 import com.Two.assistant.memory.TwoDatabase
 import com.Two.assistant.persona.PersonaAssets
+import com.Two.assistant.sentiment.EmpathyPacingEngine
 import com.Two.assistant.sentiment.SentimentStateManager
+import com.Two.assistant.sentiment.StyleAdaptationEngine
 import com.Two.assistant.vision.FaceRecognitionEngine
 import com.Two.assistant.vision.VisionStateManager
 import kotlinx.coroutines.CoroutineScope
@@ -145,7 +148,9 @@ object VoiceSessionManager {
         val loudMode: Boolean,
         val loudnessGainMb: Int,
         val memoryEnabled: Boolean,
-        val incognito: Boolean
+        val emotionalMemoryEnabled: Boolean,
+        val incognito: Boolean,
+        val speechSpeed: Float
     )
 
     private data class LiveAttempt(
@@ -213,7 +218,9 @@ object VoiceSessionManager {
         val loudMode = prefs[NovaPreferences.KEY_LOUD_MODE] ?: false
         val loudnessGainMb = ((prefs[NovaPreferences.KEY_LOUDNESS_GAIN] ?: 0.5f) * 1200f).toInt()
         val memoryEnabled = prefs[NovaPreferences.KEY_MEMORY_ENABLED] ?: true
+        val emotionalMemoryEnabled = prefs[NovaPreferences.KEY_EMOTIONAL_MEMORY_ENABLED] ?: true
         val incognito = prefs[NovaPreferences.KEY_INCOGNITO] ?: false
+        val speechSpeed = prefs[NovaPreferences.KEY_SPEECH_SPEED] ?: 1.0f
 
         val cfg = VoiceConfig(
             personality = personality,
@@ -226,7 +233,9 @@ object VoiceSessionManager {
             loudMode = loudMode,
             loudnessGainMb = loudnessGainMb,
             memoryEnabled = memoryEnabled,
-            incognito = incognito
+            emotionalMemoryEnabled = emotionalMemoryEnabled,
+            incognito = incognito,
+            speechSpeed = speechSpeed
         )
 
         val liveCtx = LiveContext.buildContextBlock(
@@ -244,6 +253,32 @@ object VoiceSessionManager {
         } else {
             ""
         }
+        val emotionalMemory = if (memoryEnabled && emotionalMemoryEnabled && !incognito) {
+            try {
+                EmotionalMemoryEngine.buildPromptBlock(context)
+            } catch (_: Exception) {
+                ""
+            }
+        } else {
+            ""
+        }
+        val styleProfile = if (!incognito) {
+            try {
+                StyleAdaptationEngine.loadProfile(context).also {
+                    SentimentStateManager.updateStyleProfile(it)
+                }
+            } catch (_: Exception) {
+                SentimentStateManager.styleProfile.value
+            }
+        } else {
+            SentimentStateManager.styleProfile.value
+        }
+        val styleDirective = StyleAdaptationEngine.buildPromptDirective(styleProfile)
+        val empathyDirective = EmpathyPacingEngine.buildDirective(
+            snapshot = SentimentStateManager.snapshot.value,
+            latestUserText = lastUserSpeechHint?.first.orEmpty(),
+            styleProfile = styleProfile
+        ).promptGuidance
 
         val prompt = PersonalityPromptBuilder.build(
             personality = personality,
@@ -253,7 +288,10 @@ object VoiceSessionManager {
             liveContext = liveCtx,
             memorySnippets = memories,
             userName = userName,
-            liveInternetEnabled = liveInternetEnabled
+            liveInternetEnabled = liveInternetEnabled,
+            empathyDirective = empathyDirective,
+            styleDirective = styleDirective,
+            emotionalMemory = emotionalMemory
         )
 
         return cfg to prompt
@@ -657,6 +695,11 @@ object VoiceSessionManager {
                     val dao = TwoDatabase.getInstance(context).memoryDao()
                     if (uText.isNotBlank() && !MemoryManager.containsProhibitedData(uText)) {
                         dao.insertMessage(MessageEntity(sessionId = "voice_live", role = "user", text = uText, channel = "voice"))
+                        val updatedStyle = StyleAdaptationEngine.observeUserMessage(context, uText)
+                        SentimentStateManager.updateStyleProfile(updatedStyle)
+                        if (cfg.emotionalMemoryEnabled) {
+                            EmotionalMemoryEngine.observeTurn(context, uText, channel = "voice", assistantReply = aText)
+                        }
                     }
                     if (aText.isNotBlank() && !MemoryManager.containsProhibitedData(aText)) {
                         dao.insertMessage(MessageEntity(sessionId = "voice_live", role = "assistant", text = aText, channel = "voice"))
@@ -828,6 +871,13 @@ object VoiceSessionManager {
                         val dao = TwoDatabase.getInstance(context).memoryDao()
                         if (!MemoryManager.containsProhibitedData(userText)) {
                             dao.insertMessage(MessageEntity(sessionId = "voice_pipeline", role = "user", text = userText, channel = "voice"))
+                            scope.launch {
+                                val updatedStyle = StyleAdaptationEngine.observeUserMessage(context, userText)
+                                SentimentStateManager.updateStyleProfile(updatedStyle)
+                                if (cfg.emotionalMemoryEnabled) {
+                                    EmotionalMemoryEngine.observeTurn(context, userText, channel = "voice", assistantReply = finalReply)
+                                }
+                            }
                         }
                         if (!MemoryManager.containsProhibitedData(finalReply)) {
                             dao.insertMessage(MessageEntity(sessionId = "voice_pipeline", role = "assistant", text = finalReply, channel = "voice"))
@@ -838,8 +888,12 @@ object VoiceSessionManager {
                 _state.value = VoiceState.SPEAKING
                 _statusText.value = "${cfg.assistantName} speaking..."
 
+                val empathyDirective = SentimentStateManager.empathyDirective.value
+                val effectiveRate = EmpathyPacingEngine.computeEffectiveSpeechRate(cfg.speechSpeed, empathyDirective)
+                val effectivePitch = EmpathyPacingEngine.computeEffectivePitch(empathyDirective)
+
                 val ttsAudio = if (!geminiKey.isNullOrBlank()) {
-                    performGeminiTts(geminiKey, finalReply, cfg.voiceName)
+                    performGeminiTts(geminiKey, finalReply, cfg.voiceName, empathyDirective.voiceDeliveryNote)
                 } else null
 
                 if (ttsAudio != null && ttsAudio.isNotEmpty()) {
@@ -848,7 +902,7 @@ object VoiceSessionManager {
                 } else {
                     try {
                         audioIO?.echoGuard?.onPlaybackStart()
-                        speakWithAndroidTts(context, finalReply)
+                        speakWithAndroidTts(context, finalReply, effectiveRate, effectivePitch)
                     } finally {
                         audioIO?.onPlaybackFinished()
                     }
@@ -943,7 +997,17 @@ object VoiceSessionManager {
         }
     }
 
-    private suspend fun performGeminiTts(key: String, text: String, voiceName: String): ByteArray? = withContext(Dispatchers.IO) {
+    private suspend fun performGeminiTts(
+        key: String,
+        text: String,
+        voiceName: String,
+        deliveryNote: String = ""
+    ): ByteArray? = withContext(Dispatchers.IO) {
+        val styledText = if (deliveryNote.isNotBlank()) {
+            "Say the following naturally with a $deliveryNote:\n$text"
+        } else {
+            text
+        }
         val ttsModels = (listOf(ModelManager.getSelectedModel(ModelManager.Role.GEMINI_TTS)) + ModelManager.SEEDS_GEMINI_TTS).distinct()
         for (model in ttsModels) {
             try {
@@ -951,7 +1015,7 @@ object VoiceSessionManager {
 
                 val reqJson = JSONObject().apply {
                     put("contents", JSONArray().put(JSONObject().apply {
-                        put("parts", JSONArray().put(JSONObject().put("text", text)))
+                        put("parts", JSONArray().put(JSONObject().put("text", styledText)))
                     }))
                     put("generationConfig", JSONObject().apply {
                         put("responseModalities", JSONArray().put("AUDIO"))
@@ -1017,7 +1081,12 @@ object VoiceSessionManager {
         }
     }
 
-    private suspend fun speakWithAndroidTts(context: Context, text: String) = withContext(Dispatchers.Main) {
+    private suspend fun speakWithAndroidTts(
+        context: Context,
+        text: String,
+        speechRate: Float = 1.0f,
+        pitch: Float = 1.0f
+    ) = withContext(Dispatchers.Main) {
         kotlin.coroutines.suspendCoroutine<Unit> { cont ->
             var ttsRef: android.speech.tts.TextToSpeech? = null
             var completed = false
@@ -1036,6 +1105,10 @@ object VoiceSessionManager {
                     } catch (_: Exception) {
                         engine.language = Locale.getDefault()
                     }
+                    try {
+                        engine.setSpeechRate(speechRate.coerceIn(0.75f, 1.35f))
+                        engine.setPitch(pitch.coerceIn(0.88f, 1.12f))
+                    } catch (_: Exception) {}
                     engine.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
                             _state.value = VoiceState.SPEAKING

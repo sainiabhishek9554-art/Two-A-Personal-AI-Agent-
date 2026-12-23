@@ -61,12 +61,15 @@ import com.Two.assistant.data.NovaPreferences
 import com.Two.assistant.engine.ChatMessage
 import com.Two.assistant.engine.ChatRepository
 import com.Two.assistant.forge.ForgeIntent
+import com.Two.assistant.memory.EmotionalMemoryEngine
 import com.Two.assistant.memory.MemoryManager
 import com.Two.assistant.memory.MessageEntity
 import com.Two.assistant.memory.TwoDatabase
 import com.Two.assistant.persona.PersonaAssets
 import com.Two.assistant.persona.RiyaExpressionAvatar
+import com.Two.assistant.sentiment.EmpathyPacingEngine
 import com.Two.assistant.sentiment.SentimentStateManager
+import com.Two.assistant.sentiment.StyleAdaptationEngine
 import com.Two.assistant.ui.components.NovaGlassCard
 import com.Two.assistant.ui.components.OptionChips
 import com.Two.assistant.ui.fx.OrbStyle
@@ -151,6 +154,18 @@ fun ChatScreen(
         true
     ).collectAsState(initial = true)
 
+    val emotionalMemoryEnabled by NovaPreferences.getFlow(
+        context,
+        NovaPreferences.KEY_EMOTIONAL_MEMORY_ENABLED,
+        true
+    ).collectAsState(initial = true)
+
+    val baseSpeechSpeed by NovaPreferences.getFlow(
+        context,
+        NovaPreferences.KEY_SPEECH_SPEED,
+        1.0f
+    ).collectAsState(initial = 1.0f)
+
     val orbStyle = remember(savedOrbName) {
         OrbStyle.entries.firstOrNull { it.name.equals(savedOrbName, ignoreCase = true) } ?: OrbStyle.SOLARIS
     }
@@ -162,6 +177,8 @@ fun ChatScreen(
     var isTyping by remember { mutableStateOf(false) }
     var showSentimentDetails by remember { mutableStateOf(false) }
     val sentiment by SentimentStateManager.snapshot.collectAsState()
+    val empathyDirective by SentimentStateManager.empathyDirective.collectAsState()
+    val styleProfile by SentimentStateManager.styleProfile.collectAsState()
     val isRiyaActive = personality == Personality.GF_MODE || savedPersonaId == "two_gf_riya"
 
     val initialGreeting = remember(personality, assistantName, userName) {
@@ -255,6 +272,9 @@ fun ChatScreen(
             } else {
                 Locale("hi", "IN")
             }
+            val directive = SentimentStateManager.empathyDirective.value
+            engine.setSpeechRate(EmpathyPacingEngine.computeEffectiveSpeechRate(baseSpeechSpeed, directive))
+            engine.setPitch(EmpathyPacingEngine.computeEffectivePitch(directive))
         } catch (_: Exception) {}
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "two_tts")
     }
@@ -313,6 +333,32 @@ fun ChatScreen(
                 }
             } else ""
 
+            val emotionalMemory = if (memoryEnabled && emotionalMemoryEnabled && !incognito) {
+                try {
+                    EmotionalMemoryEngine.buildPromptBlock(context)
+                } catch (_: Exception) {
+                    ""
+                }
+            } else ""
+
+            val updatedStyle = if (!incognito) {
+                try {
+                    StyleAdaptationEngine.observeUserMessage(context, clean).also {
+                        SentimentStateManager.updateStyleProfile(it)
+                    }
+                } catch (_: Exception) {
+                    styleProfile
+                }
+            } else {
+                styleProfile
+            }
+            val stylePrompt = StyleAdaptationEngine.buildPromptDirective(updatedStyle)
+            val empathyPrompt = EmpathyPacingEngine.buildDirective(
+                snapshot = SentimentStateManager.snapshot.value,
+                latestUserText = clean,
+                styleProfile = updatedStyle
+            ).promptGuidance
+
             val sysPrompt = PersonalityPromptBuilder.build(
                 personality = personality,
                 languagePreference = languagePref,
@@ -321,7 +367,10 @@ fun ChatScreen(
                 liveContext = liveCtx,
                 memorySnippets = memories,
                 userName = userName,
-                liveInternetEnabled = liveInternetEnabled
+                liveInternetEnabled = liveInternetEnabled,
+                empathyDirective = empathyPrompt,
+                styleDirective = stylePrompt,
+                emotionalMemory = emotionalMemory
             )
 
             ChatRepository.sendChat(
@@ -343,6 +392,18 @@ fun ChatScreen(
                     SentimentStateManager.updateFromMessages(messages.toList())
                     if (!partial.startsWith("Error:")) {
                         persistTurn("assistant", partial)
+                        if (memoryEnabled && emotionalMemoryEnabled && !incognito) {
+                            scope.launch(Dispatchers.IO) {
+                                try {
+                                    EmotionalMemoryEngine.observeTurn(
+                                        context = context,
+                                        userText = clean,
+                                        channel = "chat",
+                                        assistantReply = partial
+                                    )
+                                } catch (_: Exception) {}
+                            }
+                        }
                     }
                 }
             }
@@ -454,11 +515,28 @@ fun ChatScreen(
                         text = if (isRiyaActive) {
                             "Riya's Expression: ${sentiment.tone.expressionLabel} — ${sentiment.summaryHint}"
                         } else {
-                            "Dynamic Theme Tone: ${sentiment.summaryHint}"
+                            "Dynamic Tone: ${sentiment.summaryHint}"
                         },
                         color = colors.textSecondary,
                         fontSize = 12.sp
                     )
+                    Text(
+                        text = "Empathy: ${empathyDirective.responseGoal.replace('_', ' ')} — ${empathyDirective.subtextNote}",
+                        color = colors.textSecondary,
+                        fontSize = 11.sp
+                    )
+                    Text(
+                        text = "Voice Pacing: ${(empathyDirective.speechRateMultiplier * 100).toInt()}% • ${empathyDirective.voiceDeliveryNote}",
+                        color = colors.textTertiary,
+                        fontSize = 11.sp
+                    )
+                    if (styleProfile.sampleCount >= 2) {
+                        Text(
+                            text = "Style Learned (${styleProfile.sampleCount}): ${styleProfile.languageBlendLabel} • ${styleProfile.lengthPreference}",
+                            color = colors.accent.copy(alpha = 0.85f),
+                            fontSize = 11.sp
+                        )
+                    }
                 }
             }
 

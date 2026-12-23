@@ -84,6 +84,7 @@ object LiveContext {
         val currentPkg = TwoAccessibilityService.lastActivePackage ?: "unknown"
         val visionSummary = VisionStateManager.buildVisionContextSummary(context)
         val sentimentSnap = SentimentStateManager.snapshot.value
+        val empathySnap = SentimentStateManager.empathyDirective.value
 
         val userLine = if (userName.isNotBlank()) "\n        User Name: $userName" else ""
 
@@ -96,7 +97,8 @@ object LiveContext {
         Internet Connection: $internetStatus
         Live Web Grounding: $webGroundingStatus
         Active Persona: $personaName$userLine
-        Conversation Emotional Tone: ${sentimentSnap.tone.displayName} (${sentimentSnap.summaryHint})
+        Conversation Emotional Tone: ${sentimentSnap.tone.displayName} (${empathySnap.responseGoal} — ${empathySnap.subtextNote})
+        Voice Pacing Cue: ${empathySnap.voiceDeliveryNote}
         $visionSummary
         Automation Flavor: ${BuildStamp.currentFlavor.uppercase(Locale.ROOT)}
         Accessibility Automation: $a11yStatus

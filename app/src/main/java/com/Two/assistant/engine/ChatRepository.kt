@@ -128,12 +128,13 @@ object ChatRepository {
                     systemPrompt.contains("Personality: Companion") ||
                     systemPrompt.contains("Personality: Nautanki") ||
                     systemPrompt.contains("Personality: Funny") ||
-                    systemPrompt.contains("Personality: Friendly")
+                    systemPrompt.contains("Personality: Friendly") ||
+                    systemPrompt.contains("EMPATHY & VOICE PACING:")
 
                 val reqBodyJson = JSONObject().apply {
                     put("model", model)
                     put("messages", messagesArr)
-                    put("temperature", if (isExpressivePersona) 0.62 else 0.3)
+                    put("temperature", if (isExpressivePersona) 0.68 else 0.35)
                     put("max_tokens", 2048)
                     put("tools", TwoToolCatalog.getGroqToolsJson())
                     put("tool_choice", "auto")
